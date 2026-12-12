@@ -1,0 +1,14 @@
+# inference-contrib-notes (private)
+
+Working notes for Project 4: merged pull requests to a major LLM inference engine (vLLM, SGLang or llama.cpp).
+
+State on 2026-12-12: no fix branches yet. Every candidate issue checked so far is already claimed or has an open PR, and two randomized test harnesses found no new bugs in vLLM's scheduler or CPU KV offload manager. Details and next steps below.
+
+| File | What it holds |
+|---|---|
+| [docs/policies.md](docs/policies.md) | What vLLM, SGLang and llama.cpp require from contributors, AI-assisted ones in particular |
+| [docs/issue-landscape.md](docs/issue-landscape.md) | Issue scan results and the issues ruled out, with reasons |
+| [docs/dev-env-cpu.md](docs/dev-env-cpu.md) | How to run vLLM's scheduler and KV-cache unit tests on a laptop or CPU-only box |
+| [docs/next-steps.md](docs/next-steps.md) | A plan you can run yourself |
+| [tools/](tools/) | Randomized test harnesses for the vLLM scheduler and KV offload manager |
+| [data/issue-scan-2026-12-12.tsv](data/issue-scan-2026-12-12.tsv) | Raw scan: 96 recent scheduler and KV-cache issues with how many PRs mention each |

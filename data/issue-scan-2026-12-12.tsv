@@ -1,0 +1,97 @@
+prs_mentioning	repo	issue	comments	title
+2	sgl-project/sglang	49801	0	[Bug] dsv4: Eager SWA bounded replay masks valid TP-to-EP tail rows
+2	sgl-project/sglang	49903	5	[Bug] Cross-Client Token Leak in Multi-Tokenizer Mode via Duplicate rid State Merging
+5	sgl-project/sglang	49944	20	[Tracking] Unified Memory Roadmap
+1	sgl-project/sglang	50015	2	[Bug] Multi-GB cudaHostRegister fails intermittently on fragmented hosts: GUP FOLL_LONGTERM order-10 exhaustion (root cause + measurements)
+1	sgl-project/sglang	50030	2	[Bug] --enable-hisparse fails at start-up for GLM-5.3-Flash: 'HybridLinearKVPool' object has no attribute 'register_mapping'
+5	sgl-project/sglang	50045	29	SGLang 1.0 Release Tracker
+5	sgl-project/sglang	50130	2	[Bug] hicache: short Mooncake zero-copy reads are accepted as full cache hits
+2	sgl-project/sglang	50139	0	[Bug] Session turn on a hybrid (Mamba/GDN) model keeps its state slot after admission is refused and later runs on it without a reset
+1	sgl-project/sglang	50429	0	[Bug] Weight updates crash the scheduler for dense Marlin layers (GPTQ, AWQ, compressed-tensors W4A16, FP8 on sm86)
+1	sgl-project/sglang	50790	0	[Bug] HiCache `write_back`: prefill admits device KV that eviction cannot free, and the scheduler dies with "Prefill out of memory"
+2	sgl-project/sglang	50834	2	[Bug] --enable-return-routed-experts crashes on Gemma 4 (capturer reads only num_experts_per_tok)
+1	sgl-project/sglang	51045	2	[Bug] HiCache file storage reuses KV across --dtype changes (fp16 KV served to bf16)
+1	sgl-project/sglang	51097	3	[Bug] `launch_reshape_and_cache_flash`: `k_scale` and `v_scale` do not work independently
+2	sgl-project/sglang	51827	0	[Bug] GLM-5.3-Flash PD decode with MTP and attention TP > 1 fails the PD warmup: `assert seq_lens.shape[0] >= batch` in the DSA kpool indexer
+2	sgl-project/sglang	51901	8	[Bug] Hybrid models at --hybrid-cache-checkpoints-level 2: an identical repeat restores 0 tokens when the previous request's decode crossed a Mamba tracking boundary
+2	sgl-project/sglang	51902	1	[Bug] Hybrid models: no fork-point Mamba checkpoint when the fork lies in a prefill chunk that starts off the 64-token grid, so later siblings restore 0
+1	sgl-project/sglang	51996	1	[Bug] HiCache backup of oversized request evicts all host-cached prefixes before giving up
+2	sgl-project/sglang	52031	0	[Bug] update_weights_from_disk: the rollback after a failed load reloads the new checkpoint, not the original
+1	sgl-project/sglang	52345	3	[Bug] Unbounded `instances` list in `POST /vertex_generate` causes ZMQ REQ socket / file-descriptor exhaustion (`Too many open files`) and service degradation
+4	sgl-project/sglang	52423	4	[Bug] radix_eviction_policy=priority ignores --schedule-low-priority-values-first, evicting highest-priority prefixes first
+2	sgl-project/sglang	52797	0	[Bug] BF16 autotuning exceeds DeepEP dispatch capacity at startup on MiMo-V2.6-Flash-RL
+1	sgl-project/sglang	52854	0	[Bug] Scheduler deadlocks silently on VLM request admission with --mm-feature-transport cuda_ipc (TP>1): permanent engine hang, health-check restart
+1	sgl-project/sglang	52891	1	[Bug] HiCache cache mode: with a store slower than prefill, recently used prompts end up in neither L2 nor L3
+0	sgl-project/sglang	53151	18	[Feature] Ahead-of-Time (AOT) Pinned Prefix Caching via KV-Cartridges in RadixAttention
+1	sgl-project/sglang	53352	0	[Bug] SIGQUIT handler logs from signal context; `RuntimeError: reentrant call inside <_io.BufferedWriter name='<stderr>'>` hides the child's real error
+3	sgl-project/sglang	53567	0	[Bug] attention DP + speculative decoding: a DP rank with zero local tokens enters _forward_prefill_batch and crashes
+1	sgl-project/sglang	53683	2	[Bug] hy_v4 `_topk` hard-depends on flashinfer JIT (needs nvcc) and blocks decode CUDA-graph capture on non-CUDA accelerators
+2	sgl-project/sglang	53828	2	[Bug] Non-positive `--page-size` bypasses validation and crashes startup internally
+1	sgl-project/sglang	53849	2	[Bug] Dynamic HiCache storage attach hangs healthy ranks in _create_sync_groups when any rank is locally non-idle or fails backend creation
+2	sgl-project/sglang	54017	1	[Bug] Gemma-3 multimodal silently breaks bidirectional image attention under Triton chunked prefill (and silently drops images without --enable-multimodal)
+3	sgl-project/sglang	54230	0	[Bug] HiCache NIXL L3: pipeline stages write the same storage keys and load each other's KV
+2	sgl-project/sglang	54350	1	[Bug] FlashInfer MLA prefill crashes on zero-width q_rope with GLM-5.3-Flash on SM89
+2	sgl-project/sglang	54466	1	[Bug] Hybrid-SWA models: requests fail with HTTP 500 ("retract_decode: aborted ... due to OOM") when `--max-running-requests` is set and radix cache is off, while the full KV pool is almost empty
+1	sgl-project/sglang	54519	0	[Bug] GDN ReplaySSM can omit accepted recurrent updates when adaptive verify widens
+1	sgl-project/sglang	54626	1	[Bug] With --allow-auto-truncate, an over-long multi-item /v1/score request crashes the server
+1	sgl-project/sglang	54725	2	[Bug]  Crash when `hicache_storage_backend` is set but the tree cache is a plain `RadixCache`: `'RadixCache' object has no attribute 'hicache_storage_pass_prefix_keys'`
+1	sgl-project/sglang	54850	0	[Bug] `--encoder-only` on a multimodal model crashes with `IndexError: list index out of range` while initializing the Triton KV pool
+1	sgl-project/sglang	54854	2	[Bug] EAGLE/EAGLE3 speculative decoding on OPT crashes: `'OPTModel' object has no attribute 'embed_tokens'`
+1	sgl-project/sglang	54867	1	[Bug]  `--kv-canary` on hybrid linear-attention models crashes: no attacher registered for `HybridLinearKVPool`
+0	sgl-project/sglang	54910	2	[Bug] Inkling2 on GB10 (sm_121): FA4 extend fails with CUDA_LAUNCH_INVALID_CONFIG after a long cached prefix
+2	sgl-project/sglang	54926	0	[Bug] Streaming with stop_regex emits part of the stop sequence before the match completes
+2	sgl-project/sglang	55367	0	[Bug] hicache: FastFile clear can drop pending write accounting or remove its temporary file
+3	sgl-project/sglang	55413	0	[Bug] Leaving RadixCache and chunked prefill enabled by default causes severe distortion on bidirectional encoder and CLIP models
+3	sgl-project/sglang	55477	1	[Bug] fp4_mx_block16 KV cache decodes about 200x slower than BF16 because each read dequantizes the whole pool
+1	sgl-project/sglang	55490	4	[Bug] Qwen4: every image-bearing request logs the decode+retokenize fallback — Qwen4VLProcessor has no _get_num_multimodal_tokens
+1	sgl-project/sglang	55558	0	[Bug] hicache: FastFile closes the staging descriptor twice after NFS writeback errors
+2	sgl-project/sglang	55639	1	[Bug] HiCache HF3FS and EIC L3: pipeline stages share storage keys and load each other's KV
+1	sgl-project/sglang	55738	3	[Bug] Qwen3-VL family: concurrent large images are encoded in one ViT forward, which OOMs the scheduler and kills the server
+1	sgl-project/sglang	55810	2	[Bug] `release_memory_occupation` / `resume_memory_occupation` only stashes `tp_worker` static buffers, leaving `draft_worker` buffers zeroed
+1	sgl-project/sglang	55814	1	[Bug] `outplace_fused_experts` and `fused_marlin_moe` return 2D `[M, D]` from `fake_impl` instead of 3D `[M, topk, D]` when `no_combine=True`
+1	sgl-project/sglang	55819	1	[Bug] Deterministic inference isn't batch invariant for FP8 linear layers on SM89 (L4)
+3	sgl-project/sglang	55821	0	[Bug] Deterministic inference + `kv_cache_dtype=fp8_e4m3` on SM89: the auto-selected fa3 backend fails on the first request and the engine hangs
+1	sgl-project/sglang	56049	0	[Bug] qsa: Qwen4 streaming session hits the `prefix_lens % ratio == 0` device-side assert and the server exits
+0	sgl-project/sglang	56109	3	[Bug] HiCache storage still reloads stale KV after update_weights_from_disk(flush_cache=True) in v1.0.0
+2	sgl-project/sglang	56154	0	[Bug] Enabling LoRA on OPT-125M raises an AttributeError while computing the QKV buffer shape
+0	sgl-project/sglang	56396	2	[Bug] linker: prefetch mode evicts read-back KV before its request is scheduled
+1	sgl-project/sglang	56575	0	[Bug] HiCache storage keys omit the model revision, so a server loads KV pages computed by a different checkpoint of the same model
+2	sgl-project/sglang	56580	1	[Bug] Cross-session visual embedding corruption from premature EPD EmbeddingPool slot reuse under concurrent requests
+2	sgl-project/sglang	56586	0	[Bug] Mixtral: MixtralAttention ignores config.head_dim
+1	sgl-project/sglang	56642	1	[Bug] One TP rank silently slows a whole DSA server ~20x for hours: the MQA-logits budget ignores the PyTorch allocator cache
+1	sgl-project/sglang	56645	1	[Bug] Continuing Mamba chunked prefills lose page alignment under tight KV budgets, misaligning radix state checkpoints
+0	sgl-project/sglang	56747	1	[Bug] Qwen3.6-35B-A3B, TP4 + `--ep-size 4` + `--enable-torch-compile`: greedy answers turn to garbage after the first token whenever decode runs at batch size 1
+1	sgl-project/sglang	56825	1	[Feature] Unified memory: a sliding-window DFLASH drafter is cached like full attention, and a second window falls off the Rust radix tree
+1	sgl-project/sglang	56988	0	[Bug] dp: Server stops dispatching after a DP rank fails with --load-balance-method total_requests/total_tokens
+1	sgl-project/sglang	57030	0	[Bug] pd: Mooncake TCP KV transfers fail at page size 1 once the decode server has running requests
+1	sgl-project/sglang	57111	0	[Bug] --mamba-radix-cache-strategy no_buffer with --decode-context-parallel-size 2 crashes every scheduler after start-up (MambaComponent asserts page_size=1, gets the DCP-widened 2)
+1	sgl-project/sglang	57286	0	[Bug] Qwen4-Exp PLE short_conv/ngram side-state pools are allocated but never priced into the per-request Mamba budget
+2	vllm-project/vllm	67192	1	[Bug]: top_k_per_row_prefill` (DSA sparse-attention indexer top-k) returns the selected indices in a non-deterministic order
+1	vllm-project/vllm	67598	4	[Bug]: Qwen3.5-0.8B too slow on AVX2 CPU
+1	vllm-project/vllm	68435	0	[Bug]: inactive ECTransferConfig is accepted but the scheduler unconditionally creates an EC connector
+1	vllm-project/vllm	68595	0	[Bug]: `/resume` while the engine is asleep (sleep level 1) kills EngineCore: "ValueError: Pointer argument cannot be accessed from Triton (cpu tensor?)"
+1	vllm-project/vllm	68610	4	[Bug]: With TP>1, `vllm:num_requests_waiting` briefly includes requests the scheduler hasn't seen yet (since #65466)
+0	vllm-project/vllm	68669	3	[Bug]: [HiSparse][P/D] HiSparse on the decode instance fails for hybrid models (GLM-5.3-Flash): Mixed-device KV registration is only supported for MLA models without Mamba layers
+1	vllm-project/vllm	68779	6	[Bug]: Hybrid Mamba + DFlash: `_mamba_block_aligned_split` splits on `cache_config.block_size` (64) instead of the Mamba block (4544) → 0% prefix-cache hits by default
+1	vllm-project/vllm	69258	4	[Bug]: Qwen3-Next-80B next-token top-10 set changes between default splitting and splitting_ops=[] under Inductor
+1	vllm-project/vllm	69820	1	[Bug]: `created_cache_tokens` is 0 on a cold request for hybrid models with `--prefix-match-unit`
+2	vllm-project/vllm	70053	2	[Bug]: /v1/responses` streaming crashes with `ValidationError: ResponseFunctionToolCallItem.name ... NoneType` when a tool-call state is opened from a delta without `function.name
+2	vllm-project/vllm	70291	0	[Bug]: Per-request speculative decoding metrics disappear when a custom stop string ends generation
+1	vllm-project/vllm	70296	0	[Bug]: Skipping prompt logprob rows can erase the decoded text of a scored Unicode token
+2	vllm-project/vllm	70350	4	[Bug]: ECMooncakeConnector producer never releases per-consumer-address ZMQ sockets/topology cache; fd exhaustion when consumer pod IPs change
+1	vllm-project/vllm	70559	1	[Bug]: ExampleConnector: a prompt one token longer than a stored block-aligned prompt takes the server down (negative matched-token count, or a load of a folder that was never stored)
+1	vllm-project/vllm	70642	1	[Bug]: A MultiConnector that can receive KV but is classified as nonreceiving
+1	vllm-project/vllm	70762	1	[Bug]: flash_attn_varlen_func does not check block_table width against seqused_k — kernel reads past the metadata tensor (illegal-address crash or silent garbage pages)
+2	vllm-project/vllm	71066	3	[Bug]: Packed KV cache planning drops sliding-window layers with uneven page-size counts
+1	vllm-project/vllm	71268	1	[Bug]: Abrupt throughput drop and TTFT spike for Kimi-K3.1-Pro with MooncakeStore as concurrency increases
+0	vllm-project/vllm	71610	1	[Bug]: Qwen3.5 next-token logprobs vary with prefill chunking when FlashInfer GDN CP is enabled
+1	vllm-project/vllm	71975	1	[Bug]: Periodic stats log drops to DEBUG while requests are running or waiting if no tokens are produced for two intervals
+1	vllm-project/vllm	72363	2	[Bug]: EngineCore crashes with "Fatal Python error: Illegal instruction" (SIGILL) during warmup on CPU without AVX-512 (v0.34.0, Model Runner V2)
+3	vllm-project/vllm	72702	6	[Bug]: Beam under `VLLM_BATCH_INVARIANT=1`: results change once the step has 512 tokens (the fused QK norm picks its Triton tile from the token count)
+2	vllm-project/vllm	72748	1	[Bug]: `IndexError` in sliding-window / Mamba `find_longest_cache_hit` when block hashes use 2+ lookahead tokens (multi-module MTP)
+1	vllm-project/vllm	72927	2	[Bug]: Extensible KV cache sizing misses MLA's context partials (init_mla_context_partial); OOM at runtime when the measured transient is small
+3	vllm-project/vllm	73206	1	[Bug]: [KV Offload] HiSparse + OffloadingConnector refuses to start on non-MLA models: KV cache layout mismatch (BLHNC vs BLNHC)
+0	vllm-project/vllm	73337	2	[Bug]: vllm 0.35.0 not support tools call qwen4
+2	vllm-project/vllm	73433	0	[Bug]: [KV Offload][Spec Decode] Hybrid Mamba page padding skips smaller Mamba specs when the largest already matches the attention page
+1	vllm-project/vllm	73586	1	[Serve][Bug]: Monotonic GPU memory growth (leak-like) under sustained traffic
+1	vllm-project/vllm	73756	1	[Bug]: [KV Offload] A finished request's drain stops storing while the tier still has room for it
