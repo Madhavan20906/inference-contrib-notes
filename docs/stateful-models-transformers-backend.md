@@ -1,3 +1,19 @@
+# RETRACTED (2026-12-13, 04:20 UTC): not a bug
+
+vLLM already refuses these models at load time with a clear error. `Base._create_attention_instances` (transformers/base.py) raises
+`Layer N does not dispatch through the Transformers attention interface and vLLM has no other way to handle it.`
+for any decoder layer without an attention module, and `tests/models/transformers/test_backend.py::test_attention_dispatch_is_required`
+covers it ("Models selected by the permissive registry fail clearly without dispatch"). The check is in v0.34.0, v0.35.0 (latest release) and main.
+
+`repro/check_fusers.py` confirms on CPU: RecurrentGemma (8 of 26 layers have attention), Zamba (13 of 76), xLSTM (0 of 32) and LaraMini (20 of 34)
+all hit that error. So the routing below is real, but the wrong-output path is never reached. The HF-level repro is still correct about HF,
+but irrelevant to vLLM. The only stateful models that pass the check are the text-only Inkling2/Inkling2Loop classes (short convs inside
+every attention layer), which real checkpoints don't use (they load the native ConditionalGeneration classes) and which are far too large to test.
+
+Original (wrong) write-up kept below for the record.
+
+---
+
 # Stateful models silently routed to the Transformers backend (2026-12-13)
 
 ## Finding
