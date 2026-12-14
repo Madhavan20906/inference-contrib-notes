@@ -1,0 +1,10 @@
+per_token_quant_int8                       main  pointer offsets: {'i32': 5}
+per_token_group_quant_int8 (off CUDA only) main  pointer offsets: {'i32': 5}
+mxfp8 quant                                main  pointer offsets: {'i32': 6}
+Failed to import from vllm._C: ModuleNotFoundError("No module named 'vllm._C'")
+relu2 fp8 quant                            main  pointer offsets: {'i32': 2}
+per_token_quant_int8                       fix   pointer offsets: {'i64': 3, 'i32': 2}
+per_token_group_quant_int8 (off CUDA only) fix   pointer offsets: {'i64': 3, 'i32': 2}
+mxfp8 quant                                fix   pointer offsets: {'i64': 3, 'i32': 3}
+Failed to import from vllm._C: ModuleNotFoundError("No module named 'vllm._C'")
+relu2 fp8 quant                            fix   pointer offsets: {'i64': 2}

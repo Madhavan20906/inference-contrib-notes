@@ -1,0 +1,329 @@
+From 419a7b4f7e71c5e591037a90e5b339fd2472b395 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 04:31:05 +0000
+Subject: [PATCH] [Bugfix] Use 64-bit offsets in Triton kernels that pass 2**31
+ elements
+
+Fixes #74130. Row and flat offsets in these kernels were computed in int32
+(program_id and int32 start indices), so once a tensor passes 2**31
+elements the address wraps negative and the kernel faults or reads the
+wrong row:
+
+- triton_prefill_attention._fwd_kernel: (start + row) * stride_*bs.
+  The token-row part now goes into int64 scalar base pointers, so the
+  per-element tile offsets stay int32 and the KV loop is unchanged.
+- int8_utils._per_token_quant_int8: row_id * stride_x.
+- int8_utils._per_token_group_quant_int8: same pattern (Triton path used
+  off CUDA/ROCm).
+- mxfp8_utils._mxfp8_quant_triton_kernel: offs_m * sxm.
+- relu2_fp8_quant._relu_squared_static_fp8_quant_kernel: flat offsets.
+
+Adds regression tests that place a row past 2**31 elements; they skip
+when the device lacks the memory or the dtype support.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../test_triton_prefill_attention.py          | 37 +++++++++++++++++
+ .../kernels/quantization/test_int8_kernel.py  | 28 +++++++++++++
+ .../quantization/test_mxfp8_triton_quant.py   | 41 +++++++++++++++++++
+ tests/kernels/test_relu2_fp8_quant.py         | 24 +++++++++++
+ .../layers/fusion/relu2_fp8_quant.py          |  3 +-
+ .../layers/quantization/utils/int8_utils.py   |  6 ++-
+ .../layers/quantization/utils/mxfp8_utils.py  |  3 +-
+ .../attention/ops/triton_prefill_attention.py | 34 ++++++---------
+ 8 files changed, 150 insertions(+), 26 deletions(-)
+ create mode 100644 tests/kernels/quantization/test_mxfp8_triton_quant.py
+
+diff --git a/tests/kernels/attention/test_triton_prefill_attention.py b/tests/kernels/attention/test_triton_prefill_attention.py
+index e2eab061..e09dd68e 100644
+--- a/tests/kernels/attention/test_triton_prefill_attention.py
++++ b/tests/kernels/attention/test_triton_prefill_attention.py
+@@ -493,3 +493,40 @@ def test_narrow_tile_needs_the_alignment_hint(monkeypatch) -> None:
+     assert capture.kwargs["BLOCK_DMODEL_TAIL"] == 16, "still a 64 + 16 split"
+     assert capture.kwargs["HEAD_STRIDE_ALIGNED_8"] is False
+     assert capture.kwargs["BLOCK_N"] == 32
++
++
++@pytest.mark.skipif(
++    not current_platform.is_cuda_alike(), reason="int32 offset overflow is GPU-only"
++)
++@torch.inference_mode()
++def test_context_attention_int64_token_offset():
++    """Regression for #74130: a sequence whose start row puts
++    `start * stride(0)` past 2**31 elements must not wrap to a negative offset.
++
++    Interleaved QKV (32 heads x 128, stride(0) = 12288) as in the report.
++    Only 2 x 16 tokens are attended, so the cost is the ~6 GiB of buffers.
++    """
++    H, D, L = 32, 128, 16
++    stride = 3 * H * D
++    start = 2**31 // stride + 1  # first row whose offset is >= 2**31
++    total = start + L
++    needed = total * stride * 2 + total * H * D * 2 + (1 << 30)
++    if torch.accelerator.get_memory_info()[0] < needed:
++        pytest.skip(f"needs ~{needed / 2**30:.0f} GiB of free device memory")
++
++    torch.manual_seed(0)
++    qkv = torch.empty(total, stride, dtype=torch.float16, device=DEVICE_TYPE)
++    qkv[:L].normal_()
++    qkv[start:].normal_()
++    q, k, v = (qkv[:, i * H * D : (i + 1) * H * D].view(total, H, D) for i in range(3))
++    o = torch.zeros(total, H, D, dtype=torch.float16, device=DEVICE_TYPE)
++    b_start_loc = torch.tensor([0, start], dtype=torch.int32, device=DEVICE_TYPE)
++    b_seq_len = torch.tensor([L, L], dtype=torch.int32, device=DEVICE_TYPE)
++
++    context_attention_fwd(q, k, v, o, b_start_loc, b_seq_len, max_input_len=L)
++    torch.accelerator.synchronize()  # surface an async illegal memory access
++
++    for s0 in (0, start):
++        rows = slice(s0, s0 + L)
++        ref = ref_masked_attention(q[rows], k[rows], v[rows], is_causal=True)
++        torch.testing.assert_close(o[rows], ref.to(o.dtype), atol=2e-2, rtol=0)
+diff --git a/tests/kernels/quantization/test_int8_kernel.py b/tests/kernels/quantization/test_int8_kernel.py
+index f8b05d17..599b98a6 100644
+--- a/tests/kernels/quantization/test_int8_kernel.py
++++ b/tests/kernels/quantization/test_int8_kernel.py
+@@ -186,3 +186,31 @@ def test_per_token_quant_int8(num_tokens, hidden_dim, dtype):
+     assert torch.allclose(s.float(), ref_s.float(), atol=1e-3, rtol=1e-3)
+     # Quantized values may differ by at most 1 ULP due to rounding.
+     assert torch.all((q.float() - ref_q.float()).abs() <= 1)
++
++
++@torch.inference_mode()
++def test_per_token_quant_int8_int64_row_offset():
++    """Regression for #74130: the last row starts at 2**31 elements, so an
++    int32 `row * stride` wraps negative and faults or quantizes the wrong row."""
++    hidden_dim = 8192
++    num_tokens = 2**31 // hidden_dim + 1
++    device = current_platform.device_type
++    needed = num_tokens * hidden_dim * 3 + (1 << 30)  # fp16 in, int8 out
++    if torch.accelerator.get_memory_info()[0] < needed:
++        pytest.skip(f"needs ~{needed / 2**30:.0f} GiB of free device memory")
++
++    torch.manual_seed(0)
++    x = torch.zeros(num_tokens, hidden_dim, dtype=torch.float16, device=device)
++    x[0].normal_()
++    x[-1].normal_()
++    q, s = per_token_quant_int8(x)
++    torch.accelerator.synchronize()  # surface an async illegal memory access
++
++    for row in (0, num_tokens - 1):
++        ref_q, ref_s = native_per_token_group_quant_int8(
++            x[row : row + 1], hidden_dim, round_to_nearest=True
++        )
++        torch.testing.assert_close(
++            s[row].flatten().float(), ref_s.flatten().float(), atol=1e-3, rtol=1e-3
++        )
++        assert (q[row].float() - ref_q.flatten().float()).abs().max() <= 1
+diff --git a/tests/kernels/quantization/test_mxfp8_triton_quant.py b/tests/kernels/quantization/test_mxfp8_triton_quant.py
+new file mode 100644
+index 00000000..f069ee69
+--- /dev/null
++++ b/tests/kernels/quantization/test_mxfp8_triton_quant.py
+@@ -0,0 +1,41 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Regression for #74130: the fused Triton MXFP8 quantizer must use int64 row
++offsets, since `row * stride(0)` passes 2**31 elements at (262145, 8192)."""
++
++import pytest
++import torch
++
++from vllm.model_executor.layers.quantization.utils.mxfp8_utils import (
++    _mxfp8_e4m3_quantize_triton,
++)
++from vllm.platforms import current_platform
++
++pytestmark = pytest.mark.skipif(
++    not (
++        current_platform.is_rocm()
++        or (current_platform.is_cuda() and current_platform.has_device_capability(89))
++    ),
++    reason="Triton FP8 conversions need ROCm or SM89+",
++)
++
++HIDDEN = 8192
++NUM_ROWS = 2**31 // HIDDEN + 1  # the last row starts at element 2**31
++
++
++@torch.inference_mode()
++def test_mxfp8_triton_quant_int64_row_offset():
++    needed = NUM_ROWS * HIDDEN * 3 + (1 << 30)  # bf16 in, fp8 out
++    if torch.accelerator.get_memory_info()[0] < needed:
++        pytest.skip(f"needs ~{needed / 2**30:.0f} GiB of free device memory")
++    torch.manual_seed(0)
++    x = torch.zeros(NUM_ROWS, HIDDEN, dtype=torch.bfloat16, device="cuda")
++    x[0].normal_()
++    x[-1] = x[0]  # same data, so the last row must quantize exactly like row 0
++    q, s = _mxfp8_e4m3_quantize_triton(x)
++    torch.accelerator.synchronize()  # surface an async illegal memory access
++    assert s[0].any()
++    torch.testing.assert_close(s[-1], s[0], rtol=0, atol=0)
++    torch.testing.assert_close(
++        q[-1].view(torch.uint8), q[0].view(torch.uint8), rtol=0, atol=0
++    )
+diff --git a/tests/kernels/test_relu2_fp8_quant.py b/tests/kernels/test_relu2_fp8_quant.py
+index cb605914..b430e963 100644
+--- a/tests/kernels/test_relu2_fp8_quant.py
++++ b/tests/kernels/test_relu2_fp8_quant.py
+@@ -227,3 +227,27 @@ def test_relu2_static_fp8_quant_torch_compile_dynamic(
+         assert compile_count == 1
+     finally:
+         torch._dynamo.reset()
++
++
++@requires_sm90
++@torch.inference_mode()
++def test_relu2_static_fp8_quant_int64_offsets(o2_relu2_fp8_ops) -> None:
++    """Regression for #74130: flat offsets past 2**31 elements must not wrap."""
++    shape = (2**31 // 8192 + 1, 8192)  # last row starts at element 2**31
++    needed = shape[0] * shape[1] * 3 + (1 << 30)  # bf16 in, fp8 out
++    if torch.accelerator.get_memory_info()[0] < needed:
++        pytest.skip(f"needs ~{needed / 2**30:.0f} GiB of free device memory")
++    torch.manual_seed(0)
++    x = torch.zeros(shape, device="cuda", dtype=torch.bfloat16)
++    x[0].normal_()
++    x[-1].normal_()
++    scale = torch.tensor(0.1495535671710968, device="cuda", dtype=torch.float32)
++
++    relu2, quant_fp8 = o2_relu2_fp8_ops
++    result = maybe_fused_act_quant(relu2, x, _StaticFp8Linear(scale))
++    torch.accelerator.synchronize()  # surface an async illegal memory access
++
++    assert isinstance(result, QuantizedActivation)
++    for row in (0, shape[0] - 1):
++        expected, _ = quant_fp8(relu2(x[row : row + 1]), scale)
++        _assert_fp8_bitwise_equal(result.data[row : row + 1], expected)
+diff --git a/vllm/model_executor/layers/fusion/relu2_fp8_quant.py b/vllm/model_executor/layers/fusion/relu2_fp8_quant.py
+index 4dc0fed4..bb7f1b0e 100644
+--- a/vllm/model_executor/layers/fusion/relu2_fp8_quant.py
++++ b/vllm/model_executor/layers/fusion/relu2_fp8_quant.py
+@@ -25,7 +25,8 @@ def _relu_squared_static_fp8_quant_kernel(
+     FP8_MAX: tl.constexpr,
+     BLOCK_SIZE: tl.constexpr,
+ ):
+-    offsets = tl.program_id(0) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
++    # int64: offsets can pass 2**31 elements.
++    offsets = tl.program_id(0).to(tl.int64) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+     mask = offsets < num_elements
+     x = tl.load(x_ptr + offsets, mask=mask, other=0.0).to(tl.float32)
+     input_is_nan = x != x
+diff --git a/vllm/model_executor/layers/quantization/utils/int8_utils.py b/vllm/model_executor/layers/quantization/utils/int8_utils.py
+index 0ff709ae..cda96a53 100644
+--- a/vllm/model_executor/layers/quantization/utils/int8_utils.py
++++ b/vllm/model_executor/layers/quantization/utils/int8_utils.py
+@@ -39,7 +39,8 @@ def _per_token_quant_int8(
+     BLOCK: tl.constexpr,
+ ):
+     # Adapted from https://github.com/InternLM/lmdeploy/blob/086481ed84b59bee3b8e4274e5fc69620040c048/lmdeploy/pytorch/kernels/cuda/w8a8_triton_kernels.py#L282
+-    row_id = tl.program_id(0)
++    # int64: row offsets can pass 2**31 elements.
++    row_id = tl.program_id(0).to(tl.int64)
+ 
+     cols = tl.arange(0, BLOCK)
+     mask = cols < N
+@@ -106,7 +107,8 @@ def _per_token_group_quant_int8(
+     This function converts the tensor values into int8 values.
+     """
+     # Map the program id to the row of X and Y it should compute.
+-    g_id = tl.program_id(0)
++    # int64: row offsets can pass 2**31 elements.
++    g_id = tl.program_id(0).to(tl.int64)
+     y_ptr += g_id * y_stride
+     y_q_ptr += g_id * y_stride
+     y_s_ptr += g_id
+diff --git a/vllm/model_executor/layers/quantization/utils/mxfp8_utils.py b/vllm/model_executor/layers/quantization/utils/mxfp8_utils.py
+index 8598b647..41f7bcdf 100644
+--- a/vllm/model_executor/layers/quantization/utils/mxfp8_utils.py
++++ b/vllm/model_executor/layers/quantization/utils/mxfp8_utils.py
+@@ -145,7 +145,8 @@ def _mxfp8_quant_triton_kernel():
+         TINY: tl.constexpr,
+         DEQUANT: tl.constexpr,
+     ):
+-        offs_m = tl.program_id(0) * BLOCK_M + tl.arange(0, BLOCK_M)
++        # int64: row offsets can pass 2**31 elements.
++        offs_m = tl.program_id(0).to(tl.int64) * BLOCK_M + tl.arange(0, BLOCK_M)
+         offs_k = tl.program_id(1) * BLOCK_K + tl.arange(0, BLOCK_K)
+         offs_b = tl.program_id(1) * (BLOCK_K // 32) + tl.arange(0, BLOCK_K // 32)
+         mask = (offs_m[:, None] < M) & (offs_k[None, :] < K)
+diff --git a/vllm/v1/attention/ops/triton_prefill_attention.py b/vllm/v1/attention/ops/triton_prefill_attention.py
+index 192d0950..f2cb020d 100644
+--- a/vllm/v1/attention/ops/triton_prefill_attention.py
++++ b/vllm/v1/attention/ops/triton_prefill_attention.py
+@@ -92,14 +92,18 @@ def _fwd_kernel(
+     cur_kv_head = cur_head // kv_group_num
+ 
+     cur_batch_seq_len = tl.load(B_Seqlen + cur_batch)
+-    cur_batch_in_all_start_index = tl.load(B_Start_Loc + cur_batch)
++    # Token-row offsets can pass 2**31 elements: fold them into int64 base
++    # pointers so the per-element tile offsets stay int32.
++    cur_batch_in_all_start_index = tl.load(B_Start_Loc + cur_batch).to(tl.int64)
++    tile_row = cur_batch_in_all_start_index + start_m * BLOCK_M
+ 
+     block_start_loc = BLOCK_M * start_m
+ 
+     # initialize offsets
+     offs_n = tl.arange(0, BLOCK_N)
+     offs_d = tl.arange(0, BLOCK_DMODEL)
+-    offs_m = start_m * BLOCK_M + tl.arange(0, BLOCK_M)
++    offs_m_tile = tl.arange(0, BLOCK_M)
++    offs_m = start_m * BLOCK_M + offs_m_tile
+ 
+     # Triton only marks stride_*h divisible by 8 when head_dim is a multiple of
+     # 16, so at head_dim=72 the D-contiguous Q/K/V loads lower to scalar ones.
+@@ -114,11 +118,9 @@ def _fwd_kernel(
+         off_h_v = tl.multiple_of(off_h_v, 8)
+         off_h_o = tl.multiple_of(off_h_o, 8)
+ 
+-    off_q = (
+-        (cur_batch_in_all_start_index + offs_m[:, None]) * stride_qbs
+-        + off_h_q
+-        + offs_d[None, :]
+-    )
++    Q += tile_row * stride_qbs
++    Out += tile_row * stride_obs
++    off_q = offs_m_tile[:, None] * stride_qbs + off_h_q + offs_d[None, :]
+     off_k = offs_n[None, :] * stride_kbs + off_h_k + offs_d[:, None]
+     off_v = offs_n[:, None] * stride_vbs + off_h_v + offs_d[None, :]
+ 
+@@ -142,11 +144,7 @@ def _fwd_kernel(
+     if BLOCK_DMODEL_TAIL > 0:
+         offs_dt = BLOCK_DMODEL + tl.arange(0, BLOCK_DMODEL_TAIL)
+         mask_dt = offs_dt < Lk
+-        off_qt = (
+-            (cur_batch_in_all_start_index + offs_m[:, None]) * stride_qbs
+-            + off_h_q
+-            + offs_dt[None, :]
+-        )
++        off_qt = offs_m_tile[:, None] * stride_qbs + off_h_q + offs_dt[None, :]
+         off_kt = offs_n[None, :] * stride_kbs + off_h_k + offs_dt[:, None]
+         off_vt = offs_n[:, None] * stride_vbs + off_h_v + offs_dt[None, :]
+         qt = tl.load(
+@@ -272,22 +270,14 @@ def _fwd_kernel(
+         m_i = m_ij
+ 
+     acc = acc / l_i[:, None]
+-    off_o = (
+-        (cur_batch_in_all_start_index + offs_m[:, None]) * stride_obs
+-        + off_h_o
+-        + offs_d[None, :]
+-    )
++    off_o = offs_m_tile[:, None] * stride_obs + off_h_o + offs_d[None, :]
+     out_ptrs = Out + off_o
+     tl.store(
+         out_ptrs, acc, mask=(offs_m[:, None] < cur_batch_seq_len) & (mask_d[None, :])
+     )
+     if BLOCK_DMODEL_TAIL > 0:
+         acc_t = acc_t / l_i[:, None]
+-        off_o_tail = (
+-            (cur_batch_in_all_start_index + offs_m[:, None]) * stride_obs
+-            + off_h_o
+-            + offs_dt[None, :]
+-        )
++        off_o_tail = offs_m_tile[:, None] * stride_obs + off_h_o + offs_dt[None, :]
+         tl.store(
+             Out + off_o_tail,
+             acc_t,
+-- 
+2.43.0
+

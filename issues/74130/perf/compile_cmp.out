@@ -1,0 +1,13 @@
+kernel variant: total PTX instr / 64-bit, loop-body PTX instr / 64-bit
+sm75 BLOCK=64 causal=True: main 6556/209 loop 5574/160 | fix 6855/738 loop 5572/160 | fix2 6702/358 loop 5572/160
+sm75 BLOCK=64 causal=False: main 6473/84 loop 5534/75 | fix 6704/481 loop 5536/79 | fix2 6551/101 loop 5536/79
+sm75 BLOCK=128 causal=True: main 22821/532 loop 20925/439 | fix 23408/1573 loop 20923/439 | fix2 22965/809 loop 20923/439
+sm75 BLOCK=128 causal=False: main 22496/263 loop 20692/254 | fix 22951/1044 loop 20694/258 | fix2 22508/280 loop 20694/258
+sm80 BLOCK=64 causal=True: main 1816/174 loop 868/152 | fix 2115/703 loop 866/152 | fix2 1873/323 loop 866/152
+sm80 BLOCK=64 causal=False: main 1764/75 loop 836/66 | fix 1995/472 loop 838/70 | fix2 1753/92 loop 838/70
+sm80 BLOCK=128 causal=True: main 3536/403 loop 1801/387 | fix 4115/1246 loop 1802/390 | fix2 3620/482 loop 1802/390
+sm80 BLOCK=128 causal=False: main 3397/139 loop 1674/130 | fix 3852/920 loop 1676/134 | fix2 3357/156 loop 1676/134
+sm90 BLOCK=64 causal=True: main 1778/276 loop 852/203 | fix 2077/805 loop 850/203 | fix2 1924/425 loop 850/203
+sm90 BLOCK=64 causal=False: main 1676/109 loop 789/74 | fix 1907/506 loop 791/78 | fix2 1659/126 loop 791/78
+sm90 BLOCK=128 causal=True: main 3429/589 loop 1728/493 | fix 4016/1630 loop 1726/493 | fix2 3872/960 loop 1726/493
+sm90 BLOCK=128 causal=False: main 3231/262 loop 1601/236 | fix 3686/1043 loop 1603/240 | fix2 3243/279 loop 1603/240

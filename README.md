@@ -12,3 +12,6 @@ State on 2026-12-12: no fix branches yet. Every candidate issue checked so far i
 | [docs/next-steps.md](docs/next-steps.md) | A plan you can run yourself |
 | [tools/](tools/) | Randomized test harnesses for the vLLM scheduler and KV offload manager |
 | [data/issue-scan-2026-12-12.tsv](data/issue-scan-2026-12-12.tsv) | Raw scan: 96 recent scheduler and KV-cache issues with how many PRs mention each |
+
+## Issues in progress
+- [`issues/74130/`](issues/74130/README.md): vLLM #74130, int32 offset overflow in four Triton kernels. Fix, tests, Kaggle notebook, design note, PR draft and a first-PR guide.
