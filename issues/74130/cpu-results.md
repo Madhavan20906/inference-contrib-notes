@@ -11,3 +11,6 @@ Machine: 4 CPUs, 15 GB RAM, Triton 3.8.0, torch 2.14.0, `TRITON_INTERPRET=1`. vL
 | per_token_quant_int8, fix, 262145×8192 | row 0 err 0.0161 OK, row 262144 err 0.0171 OK (11 min) |
 | per_token_quant_int8, main, 262145×8192 | segfault (exit 139) after 11.6 min |
 | mxfp8, relu2 | not runnable on CPU (fp8); see `ttir/ttir_check.out` |
+
+## Recheck, 2026-12-15
+vLLM main `243ad344` (Dec 15): none of the eight files the patch touches changed since `bded28aa`. `fix-74130.patch` applies cleanly, ruff check and format pass, and the prefill-attention CPU repro at token 174,763 still passes with the fix (control 0.001065, overflow 0.001089). The int8 kernel file is unchanged, so the Dec 14 int8 result still holds.
