@@ -2,6 +2,9 @@
 
 You need git and Python on any machine: your laptop, WSL on Windows, or GitHub Codespaces on your fork (free tier is enough, no GPU needed for these steps). The GPU part is the Kaggle notebook, which you run separately.
 
+## Update, Dec 16
+A second PR for this issue, #74813, was opened on Dec 16 (no tests). Before you open yours, read #74813 and its comments. Then either open yours with the "Relation to #74813" paragraph in `PR.md`, or offer your tests on #74813 instead. Don't open yours without that paragraph: an unexplained second PR reads as a duplicate.
+
 ## 0. Claim the issue (now)
 Post the text in `claim-comment.md` as a comment on https://github.com/vllm-project/vllm/issues/74130. If someone else has already claimed it or opened a PR, stop and tell me.
 

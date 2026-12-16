@@ -18,7 +18,10 @@ These Triton kernels compute row or flat offsets in int32: `tl.program_id` is i3
 - `mxfp8_utils._mxfp8_quant_triton_kernel`: `offs_m * sxm`.
 - `relu2_fp8_quant._relu_squared_static_fp8_quant_kernel`: flat `pid * BLOCK_SIZE`.
 
-I checked open PRs for #74130 and these kernel names before starting, and found none.
+Relation to #74813: I claimed #74130 on Dec 14 and had this fix in progress when #74813 was opened on Dec 16 for the same issue. This PR differs in two ways:
+- It adds a regression test per kernel that fails on main and passes with the fix. #74813 adds no tests.
+- In prefill attention it moves the row term into int64 base pointers instead of widening the start index. Widening the start index makes every Q/O tile offset 64-bit, which costs about 3x the 64-bit address ops outside the KV loop. This PR leaves the per-element offsets 32-bit.
+If maintainers prefer to land #74813, I'm happy to move these tests there instead. [EDIT this paragraph to your own words, and check #74813's current state first.]
 
 ### Modifications
 

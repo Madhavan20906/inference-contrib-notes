@@ -14,3 +14,6 @@ Machine: 4 CPUs, 15 GB RAM, Triton 3.8.0, torch 2.14.0, `TRITON_INTERPRET=1`. vL
 
 ## Recheck, 2026-12-15
 vLLM main `243ad344` (Dec 15): none of the eight files the patch touches changed since `bded28aa`. `fix-74130.patch` applies cleanly, ruff check and format pass, and the prefill-attention CPU repro at token 174,763 still passes with the fix (control 0.001065, overflow 0.001089). The int8 kernel file is unchanged, so the Dec 14 int8 result still holds.
+
+## Recheck, 2026-12-16
+vLLM main `2dfbac46`: the patch still applies cleanly and none of its files changed. New: PR #74813 (opened Dec 16 03:33 UTC by another contributor) also says "Fixes #74130". It changes the same four kernels with `.to(tl.int64)` only, including the start-index widening in prefill attention, and adds no tests.
