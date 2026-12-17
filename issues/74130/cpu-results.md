@@ -17,3 +17,9 @@ vLLM main `243ad344` (Dec 15): none of the eight files the patch touches changed
 
 ## Recheck, 2026-12-16
 vLLM main `2dfbac46`: the patch still applies cleanly and none of its files changed. New: PR #74813 (opened Dec 16 03:33 UTC by another contributor) also says "Fixes #74130". It changes the same four kernels with `.to(tl.int64)` only, including the start-index widening in prefill attention, and adds no tests.
+
+## Recheck, Dec 17
+
+- `fix-74130.patch` applies cleanly (`git apply --check`) on vLLM main `fac6a0e2`.
+- #74130: open, 1 comment (yours), no assignee.
+- PR #74813 (other contributor): still open, not draft, labels bug + quantization, no reviews, no `ready` label, last activity Dec 16. GitHub search shows its only comment comes from the github-actions bot; its author has not commented.
