@@ -1,6 +1,6 @@
 <!-- Draft for Madhavan to edit. Before opening:
   1. Run apply-74130.sh in your fork's clone (it adds your sign-off after you confirm).
-  2. Run the Colab notebook and paste its Result block over the [FILL] line.
+  2. The Result section below is your Colab T4 run from Dec 18. Check it matches your notebook output.
   3. Rewrite the two [EDIT] spots in your own words. Delete this comment block.
   4. Fill in the vLLM PR template's checklist (tick "AI assistance was used").
 Title: [Bugfix][Kernel] Use int64 offsets in Triton kernels that pass 2**31 elements
@@ -32,7 +32,29 @@ If maintainers prefer to land #74813, I'm happy to move these tests there instea
 
 ### Result
 
-[FILL: paste the Result block from the notebook's last cell, replacing this line and the heading above]
+Tested on a Tesla T4 (sm75) in Google Colab: vLLM main `9d96fcd5`, torch 2.14.0+cu130, Triton 3.8.0.
+
+| Check | main | this PR |
+|---|---|---|
+| Prefill attention repro (token row past 2**31) | illegal memory access | OK |
+| `per_token_quant_int8` repro (row past 2**31) | illegal memory access | OK |
+| New tests (`-k int64`) | | 2 passed, 2 skipped (the FP8 tests need SM89+/SM90) |
+| Existing tests in `test_triton_prefill_attention.py` and `test_int8_kernel.py` | 38 failed, 148 passed, 2 skipped | 38 failed, 148 passed, 2 skipped |
+
+The same 38 existing tests fail on unpatched main on this T4, and no test fails only with this PR. Four of them are the float32, head_dim 512 attention cases: their smallest tile needs 66,560 bytes of shared memory, and a T4 allows 65,536.
+
+Timing on the T4 (median ms, before → after):
+
+| Case | main | this PR | change |
+|---|---|---|---|
+| attention b1 s2048 hq32 hkv32 causal | 271.634 | 273.482 | +0.7% |
+| attention b8 s1024 hq32 hkv8 causal | 561.449 | 564.110 | +0.5% |
+| attention b4 s4096 hq32 hkv8 causal | 4254.114 | 4293.236 | +0.9% |
+| attention b16 s256 hq32 hkv32 non-causal | 108.430 | 108.129 | -0.3% |
+| int8 16x4096 | 0.006 | 0.005 | (too small to measure) |
+| int8 2048x4096 | 0.108 | 0.108 | +0.3% |
+| int8 8192x8192 | 0.834 | 0.836 | +0.3% |
+| int8 32768x4096 | 1.613 | 1.620 | +0.4% |
 
 ---
 

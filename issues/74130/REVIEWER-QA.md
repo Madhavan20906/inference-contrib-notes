@@ -37,3 +37,6 @@ You claimed #74130 on Dec 14; #74813 opened Dec 16. For three kernels the change
 
 **12. Did you use AI?**
 Yes, and the PR says so. Say what you did yourself: you reviewed every line, ran the Kaggle reproducers and tests, and can explain the change. vLLM doesn't accept PRs the author can't stand behind.
+
+**13. Why do 38 existing tests fail in your T4 run?**
+They fail on unpatched main too: the same 38 fail with and without the fix (148 pass in both), so they're unrelated to this PR. Four are explained: `test_context_attention` with float32 and head_dim 512 needs 66,560 bytes of shared memory even at the smallest tile (16), and a T4 (sm75) allows 65,536 per block, so Triton can't launch it. I checked this by compiling the kernel for sm75 for every test case; no other case goes over the limit. I haven't pinned down the other 34. pytest printed no message for them, and CI runs these tests on newer GPUs where they pass. If asked, say they also fail on main on a T4 and offer the list.
