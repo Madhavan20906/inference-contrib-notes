@@ -37,10 +37,9 @@ The noreply address looks like `12345678+Madhavan20906@users.noreply.github.com`
 ## 3. Put the fix on a branch, signed by you
 ```bash
 git clone https://github.com/Madhavan20906/inference-contrib-notes.git ../notes
-git checkout -b fix-74130-int64-offsets bded28aa0650f16a05562736c4be4169a804b146
-git am ../notes/issues/74130/fix-74130.patch
+git checkout -b fix-74130-int64-offsets upstream/main
+git am --3way --keep-non-patch ../notes/issues/74130/fix-74130.patch
 git commit --amend --reset-author --signoff --no-edit
-git rebase upstream/main
 git log -1
 ```
 `git log -1` should show you as author, a `Co-Authored-By: Claude ...` line and your `Signed-off-by:` line. The sign-off is your legal statement (the DCO) that you have the right to submit this code, which is why only you add it.
