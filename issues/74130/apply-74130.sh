@@ -43,17 +43,33 @@ fi
 echo "Fetching upstream main..."
 git fetch -q upstream main
 
+SUBJECT="[Bugfix] Use 64-bit offsets in Triton kernels that pass 2**31 elements"
 if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
-  stop "Branch $BRANCH already exists." "If you want to start over: git checkout main && git branch -D $BRANCH, then run the script again."
+  # Resume: a branch left by an earlier run that stopped before the sign-off.
+  cur="$(git rev-parse --abbrev-ref HEAD)"
+  [ "$cur" = "$BRANCH" ] || git checkout -q "$BRANCH"
+  base="$(git merge-base HEAD upstream/main)"
+  if [ "$(git rev-list --count "$base"..HEAD)" = "1" ] \
+     && [ "$(git log -1 --format=%s | tr -d '\r')" = "$SUBJECT" ]; then
+    if git log -1 --format=%B | grep -q '^Signed-off-by:'; then
+      stop "Branch $BRANCH is already signed off." "Push it: git push -u origin $BRANCH"
+    fi
+    echo "Branch $BRANCH already has the fix commit; continuing from the sign-off."
+  else
+    stop "Branch $BRANCH already exists and doesn't look like this script's." "To start over: git checkout main && git branch -D $BRANCH, then run the script again."
+  fi
+else
+  git checkout -q -b "$BRANCH" upstream/main
+  echo "On new branch $BRANCH at upstream main $(git rev-parse --short HEAD)."
+  if ! git am -q --3way --keep-non-patch "$PATCH"; then
+    git am --abort || true
+    git checkout -q - && git branch -q -D "$BRANCH"
+    stop "The patch no longer applies to today's vLLM main." "Send me the lines above. Nothing was changed in your clone."
+  fi
 fi
-git checkout -q -b "$BRANCH" upstream/main
-echo "On new branch $BRANCH at upstream main $(git rev-parse --short HEAD)."
-
-if ! git am -q --3way --keep-non-patch "$PATCH"; then
-  git am --abort || true
-  git checkout -q - && git branch -q -D "$BRANCH"
-  stop "The patch no longer applies to today's vLLM main." "Send me the lines above. Nothing was changed in your clone."
-fi
+got="$(git log -1 --format=%s | tr -d '\r')"
+[ "$got" = "$SUBJECT" ] || stop "The commit message isn't the expected one (got: '$got')." \
+  "Send me the output of: git log -1 --format=%B ; git --version"
 
 cat <<'DCO'
 
@@ -71,10 +87,15 @@ DCO
 read -r -p "Type 'I certify' to add: Signed-off-by: $name <$email> > " answer
 if [ "$answer" != "I certify" ]; then
   echo "No sign-off added. The commit is on $BRANCH without it."
-  echo "To sign later: git commit --amend --reset-author --signoff --no-edit"
+  echo "To sign later, run this script again."
   exit 0
 fi
-git commit -q --amend --reset-author --signoff --no-edit
+# -C HEAD reuses the message without opening an editor. --no-verify skips local
+# commit hooks (vLLM's pre-commit hooks can misbehave on Windows); ruff runs below.
+if ! git commit -q --amend --reset-author --signoff --no-verify -C HEAD; then
+  stop "Adding the sign-off failed; the commit is unchanged." \
+    "Send me the output of: git log -1 --format=%B ; git --version"
+fi
 
 echo
 echo "Checking formatting with ruff on the changed files..."
