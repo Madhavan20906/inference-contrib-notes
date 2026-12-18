@@ -23,3 +23,8 @@ vLLM main `2dfbac46`: the patch still applies cleanly and none of its files chan
 - `fix-74130.patch` applies cleanly (`git apply --check`) on vLLM main `fac6a0e2`.
 - #74130: open, 1 comment (yours), no assignee.
 - PR #74813 (other contributor): still open, not draft, labels bug + quantization, no reviews, no `ready` label, last activity Dec 16. GitHub search shows its only comment comes from the github-actions bot; its author has not commented.
+
+## Recheck, Dec 18
+
+- Patch applies cleanly on vLLM main `3555160a`; none of the patched source files changed since Dec 16.
+- Read PR #74813's diff (fetched `pull/74813/head`): 4 lines in 4 files. int8 `row_id`, mxfp8 `offs_m` and relu2 `offsets` match ours character for character. Attention widens the start index (our rejected first draft, `perf/tpa_fix.py`). No change to `_per_token_group_quant_int8`. No tests.
