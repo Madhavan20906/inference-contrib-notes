@@ -103,6 +103,12 @@ def try_install(commit):
     rc, out = sh(f"git checkout -q {{commit}}", cwd=REPO)
     if rc != 0:
         return False, out
+    marker = f"@@W@@/.vllm-installed-{{commit}}"
+    if os.path.exists(marker):
+        ok, info = check_install()
+        if ok:
+            print(f"vLLM at {{commit[:10]}} is already installed; skipping the install.")
+            return ok, info
     rc, out = sh(f"git apply --check {{PATCH}}", cwd=REPO)
     if rc != 0:
         return False, "fix-74130.patch does not apply to this commit:\n" + out
@@ -114,8 +120,17 @@ def try_install(commit):
         rc, out = sh(f"VLLM_USE_PRECOMPILED=1 {{sys.executable}} -m pip install -q -e .", cwd=REPO, timeout=3600)
     if rc != 0:
         return False, out[-3000:]
-    rc, out2 = sh(f"{{sys.executable}} -c 'import vllm, vllm._C, torch, triton; "
-                  f"print(vllm.__version__, torch.__version__, triton.__version__, torch.cuda.is_available())'")
+    ok, info = check_install()
+    if ok:
+        open(marker, "w").close()
+    return ok, info
+
+def check_install():
+    # CUDA builds ship vllm._C_stable_libtorch (there is no vllm._C on CUDA any more).
+    rc, out2 = sh(f"{{sys.executable}} -c 'import torch, triton, vllm, vllm._C_stable_libtorch; "
+                  f"import vllm.v1.attention.ops.triton_prefill_attention, "
+                  f"vllm.model_executor.layers.quantization.utils.int8_utils; "
+                  f"print(vllm.__version__, torch.__version__, triton.__version__, torch.cuda.is_available())'", cwd="/")
     if rc != 0 or not out2.strip().endswith("True"):
         return False, out2[-3000:]
     return True, out2.strip().splitlines()[-1]
