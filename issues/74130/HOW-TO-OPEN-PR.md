@@ -44,7 +44,7 @@ git log -1
 ```
 `git log -1` should show you as author, a `Co-Authored-By: Claude ...` line and your `Signed-off-by:` line. The sign-off is your legal statement (the DCO) that you have the right to submit this code, which is why only you add it.
 
-If `git rebase` reports a conflict, stop and send me the output.
+If `git am` reports a conflict, run `git am --abort` and send me the output.
 
 ## 4. Read the change and run the checks
 ```bash
