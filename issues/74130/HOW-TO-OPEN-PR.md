@@ -5,7 +5,10 @@ You need git and Python on any machine: your laptop, WSL on Windows, or GitHub C
 ## Fast path (Dec 18): three things to do
 Your claim is already on the issue. #74813 (opened Dec 16, no tests, no review yet) overlaps; `PR.md` explains how yours differs.
 
-1. **Kaggle.** Download `kaggle_74130_t4.ipynb` from this repo. On kaggle.com: Create > New Notebook > File > Import Notebook, pick the file. Right panel: Accelerator **GPU T4 x1**, Internet **on**. Run all. The last cell prints a **Result** block (also saved as `RESULT-BLOCK.md` in the Output panel). If a cell prints `NEXT STEP:`, do what it says, or send me the output.
+1. **Colab (or Kaggle).** Use `colab_74130_t4.ipynb` on Google Colab (`kaggle_74130_t4.ipynb` is the same notebook with Kaggle paths; don't mix them up).
+   - Get it: on colab.research.google.com, File > Open notebook > **GitHub** tab, tick **Include private repos**, allow access, pick `Madhavan20906/inference-contrib-notes`, then `issues/74130/colab_74130_t4.ipynb`. Or download the file from GitHub (open it, then the download-raw button) and use File > Upload notebook.
+   - Runtime > Change runtime type > **T4 GPU** > Save. Runtime > **Run all**. Keep the tab open.
+   - The last cell prints a **Result** block (also saved as `/content/RESULT-BLOCK.md`, under the folder icon). If a cell prints `NEXT STEP:`, do what it says, or send me the output.
 2. **Your branch.** While Kaggle runs, fork vLLM on GitHub (section 2 below, one time), set your git name and email, then from inside your fork's clone run:
    ```bash
    bash ../inference-contrib-notes/issues/74130/apply-74130.sh

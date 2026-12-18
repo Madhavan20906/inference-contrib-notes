@@ -1,5 +1,5 @@
-"""Builds kaggle_74130_t4.ipynb from the files next to it, so the patch and
-scripts embedded in the notebook always match the repo.
+"""Builds kaggle_74130_t4.ipynb and colab_74130_t4.ipynb from the files next to
+it, so the patch and scripts embedded in the notebooks always match the repo.
 
 usage: python tools/make_notebook.py   (run from issues/74130)
 """
@@ -21,18 +21,18 @@ def code(src):
 
 def writefile(name):
     body = (HERE / name).read_text()
-    return code(f"%%writefile /kaggle/working/{name}\n{body}")
+    return code(f"%%writefile @@W@@/{name}\n{body}")
 
 
 cells = [
 md("""
-# vLLM #74130 on a Kaggle T4: before the fix, after the fix, timing
+# vLLM #74130 on a @@PLATFORM@@ T4: before the fix, after the fix, timing
 
-**Settings (right panel):** Accelerator **GPU T4 x1**, Internet **on**. Then **Run all**.
+@@SETTINGS@@
 Most of the time goes to installing vLLM.
 
 The last cell prints a **Result** block. Copy it into `PR.md` where it says
-`[FILL: paste the Result block from the Kaggle notebook]`. If anything goes wrong,
+`[FILL: paste the Result block ...]`. If anything goes wrong,
 the cell that failed prints `NEXT STEP:` with what to do.
 
 What it checks:
@@ -62,20 +62,18 @@ def sh(cmd, cwd=None, timeout=3600):
 
 rc, out = sh("nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits")
 if rc != 0:
-    fail("No GPU is attached to this notebook.",
-         "In the right panel set Accelerator to 'GPU T4 x1', then Run all again.")
+    fail("No GPU is attached to this notebook.", "@@NOGPU@@")
 gpu_name, mem_total, mem_free = [s.strip() for s in out.strip().splitlines()[0].split(",")]
 print(f"GPU: {gpu_name}, {mem_total} MiB total, {mem_free} MiB free")
 if int(mem_free) < 9000:
     fail(f"Only {mem_free} MiB of GPU memory is free; the repros need about 9 GB.",
-         "Restart the session (Run > Restart & clear cell outputs), then Run all.")
+         "@@RESTART@@")
 if "T4" not in gpu_name:
     print(f"Note: this is a {gpu_name}, not a T4. That's fine; the Result block names the GPU.")
 rc, out = sh("git ls-remote https://github.com/vllm-project/vllm.git HEAD", timeout=60)
 if rc != 0:
     fail("This notebook can't reach GitHub.",
-         "In the right panel turn Internet on (you may need to verify your phone number "
-         "on Kaggle first), then Run all again.")
+         "@@NONET@@")
 print("Python", sys.version.split()[0], "| internet OK")
 '''),
 md("## 1. Files (the patch and the scripts)"),
@@ -91,9 +89,9 @@ editable mode, so the patch can be applied in place later. If no prebuilt wheel 
 today's main, the cell falls back to the commit the patch was written on.
 """),
 code(rf'''
-REPO = "/kaggle/working/vllm"
+REPO = "@@W@@/vllm"
 FALLBACK_BASE = "{FALLBACK_BASE}"
-PATCH = "/kaggle/working/fix-74130.patch"
+PATCH = "@@W@@/fix-74130.patch"
 
 if not os.path.isdir(REPO):
     rc, out = sh(f"git clone -q https://github.com/vllm-project/vllm.git {{REPO}}", timeout=1200)
@@ -109,7 +107,11 @@ def try_install(commit):
     if rc != 0:
         return False, "fix-74130.patch does not apply to this commit:\n" + out
     print(f"Installing vLLM at {{commit[:10]}} (prebuilt binaries)...")
-    rc, out = sh(f"VLLM_USE_PRECOMPILED=1 {{sys.executable}} -m pip install -q -e .", cwd=REPO, timeout=3600)
+    sh(f"{{sys.executable}} -m pip install -q uv")
+    rc, out = sh(f"VLLM_USE_PRECOMPILED=1 {{sys.executable}} -m uv pip install --system -q -e .", cwd=REPO, timeout=3600)
+    if rc != 0:
+        print("uv install failed, trying pip:\n" + out[-800:])
+        rc, out = sh(f"VLLM_USE_PRECOMPILED=1 {{sys.executable}} -m pip install -q -e .", cwd=REPO, timeout=3600)
     if rc != 0:
         return False, out[-3000:]
     rc, out2 = sh(f"{{sys.executable}} -c 'import vllm, vllm._C, torch, triton; "
@@ -181,8 +183,8 @@ results = {}
 '''),
 md("## 4. Before the fix"),
 code(r'''
-results["attn_before"] = classify(*run("/kaggle/working/repro_prefill_attn.py", "cuda"))
-results["int8_before"] = classify(*run("/kaggle/working/repro_quant.py", "int8", "cuda"))
+results["attn_before"] = classify(*run("@@W@@/repro_prefill_attn.py", "cuda"))
+results["int8_before"] = classify(*run("@@W@@/repro_quant.py", "int8", "cuda"))
 print(results)
 if "OOM" in results["attn_before"] + results["int8_before"]:
     fail("A repro ran out of GPU memory, so the before/after table would be wrong.",
@@ -191,7 +193,7 @@ if "OOM" in results["attn_before"] + results["int8_before"]:
 md("Expected: an illegal memory access or a wrong row past 2**31, not OK."),
 code(r'''
 def bench(label):
-    rc, out = run("/kaggle/working/bench_74130.py", label)
+    rc, out = run("@@W@@/bench_74130.py", label)
     rows = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
     if not rows:
         fail(f"The {label} timing run printed nothing:\n" + out[-1500:], "Send me this output.")
@@ -206,8 +208,8 @@ if rc != 0:
     fail("The patch did not apply:\n" + out, "Send me this output.")
 '''),
 code(r'''
-results["attn_after"] = classify(*run("/kaggle/working/repro_prefill_attn.py", "cuda"))
-results["int8_after"] = classify(*run("/kaggle/working/repro_quant.py", "int8", "cuda"))
+results["attn_after"] = classify(*run("@@W@@/repro_prefill_attn.py", "cuda"))
+results["int8_after"] = classify(*run("@@W@@/repro_quant.py", "int8", "cuda"))
 print(results)
 '''),
 md("Expected: OK for both."),
@@ -227,19 +229,20 @@ rc_old, results["old_tests"] = pytest_summary(OLD_TESTS)
 md("## 6. Timing"),
 code(r'''
 after = bench("after")
-import pandas as pd
-df = pd.DataFrame(before + after).pivot(index="case", columns="label", values="ms")[["before", "after"]]
-df["change %"] = (df["after"] / df["before"] - 1) * 100
-pd.options.display.float_format = "{:.3f}".format
-df
+b = {r["case"]: r["ms"] for r in before}
+a = {r["case"]: r["ms"] for r in after}
+timing = [(c, b[c], a[c], (a[c] / b[c] - 1) * 100) for c in b if c in a]
+print(f"{'case':44s} {'before':>9s} {'after':>9s} {'change':>8s}")
+for c, x, y, d in timing:
+    print(f"{c:44s} {x:9.3f} {y:9.3f} {d:+7.1f}%")
 '''),
 md("If a number moves by more than about 3%, run this cell and the one above again: T4 clocks vary between runs."),
 md("## 7. Result block for PR.md"),
 code(r'''
-def result_block(gpu, base, torch_v, triton_v, r, df):
+def result_block(gpu, base, torch_v, triton_v, r, timing_rows):
     timing = ["    | case | before (ms) | after (ms) | change |", "    |---|---|---|---|"]
-    for case, row in df.iterrows():
-        timing.append(f"    | {case} | {row['before']:.3f} | {row['after']:.3f} | {row['change %']:+.1f}% |")
+    for case, x, y, d in timing_rows:
+        timing.append(f"    | {case} | {x:.3f} | {y:.3f} | {d:+.1f}% |")
     return "\n".join([
         "### Result",
         "",
@@ -261,8 +264,8 @@ def result_block(gpu, base, torch_v, triton_v, r, df):
         *timing,
     ])
 
-block = result_block(gpu_name, BASE_SHORT, torch_ver, triton_ver, results, df)
-open("/kaggle/working/RESULT-BLOCK.md", "w").write(block + "\n")
+block = result_block(gpu_name, BASE_SHORT, torch_ver, triton_ver, results, timing)
+open("@@W@@/RESULT-BLOCK.md", "w").write(block + "\n")
 
 problems = []
 if results["attn_before"] == "OK" or results["int8_before"] == "OK":
@@ -274,15 +277,45 @@ if rc_new != 0 or "failed" in results["new_tests"] or "error" in results["new_te
 if rc_old != 0 or "failed" in results["old_tests"] or "error" in results["old_tests"]:
     problems.append("an existing test failed")
 print(block)
-print("\n(also saved as /kaggle/working/RESULT-BLOCK.md, in the Output panel)\n")
+print("\n(also saved as @@W@@/RESULT-BLOCK.md: @@OUTPUT_HINT@@)\n")
 if problems:
     fail("; ".join(problems) + ".", "Don't open the PR yet. Send me this whole notebook's output.")
 print("ALL CHECKS PASSED. Copy the block above into PR.md in place of the [FILL] line.")
 '''),
 ]
 
-nb = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
-                                   "language_info": {"name": "python"}},
-      "nbformat": 4, "nbformat_minor": 5}
-(HERE / "kaggle_74130_t4.ipynb").write_text(json.dumps(nb, indent=1) + "\n")
-print("wrote", HERE / "kaggle_74130_t4.ipynb", len(cells), "cells")
+TARGETS = {
+    "kaggle_74130_t4.ipynb": {
+        "@@W@@": "/kaggle/working",
+        "@@PLATFORM@@": "Kaggle",
+        "@@SETTINGS@@": "**Settings (right panel):** Accelerator **GPU T4 x1**, Internet **on**. Then **Run all**.",
+        "@@NOGPU@@": "In the right panel set Accelerator to 'GPU T4 x1', then Run all again.",
+        "@@NONET@@": "In the right panel turn Internet on (Kaggle may ask you to verify your phone number first), then Run all again.",
+        "@@RESTART@@": "Restart the session (Run > Restart & clear cell outputs), then Run all.",
+        "@@OUTPUT_HINT@@": "it's in the Output panel on the right",
+    },
+    "colab_74130_t4.ipynb": {
+        "@@W@@": "/content",
+        "@@PLATFORM@@": "Colab",
+        "@@SETTINGS@@": "**Settings:** Runtime > Change runtime type > **T4 GPU** > Save. Then Runtime > **Run all**. Keep this tab open while it runs.",
+        "@@NOGPU@@": "Runtime > Change runtime type > T4 GPU > Save, then Runtime > Run all. If Colab says no GPU is available, try again later: free GPUs run out at busy times.",
+        "@@NONET@@": "Colab couldn't reach GitHub. Runtime > Disconnect and delete runtime, then Run all again.",
+        "@@RESTART@@": "Runtime > Disconnect and delete runtime, then Runtime > Run all.",
+        "@@OUTPUT_HINT@@": "open the folder icon on the left to download it",
+    },
+}
+
+for name, subs in TARGETS.items():
+    out = []
+    for c in cells:
+        src = "".join(c["source"])
+        for k, v in subs.items():
+            src = src.replace(k, v)
+        out.append(dict(c, source=src.splitlines(True)))
+    nb = {"cells": out,
+          "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+                       "language_info": {"name": "python"}, "accelerator": "GPU",
+                       "colab": {"provenance": [], "gpuType": "T4"}},
+          "nbformat": 4, "nbformat_minor": 5}
+    (HERE / name).write_text(json.dumps(nb, indent=1) + "\n")
+    print("wrote", name, len(out), "cells")

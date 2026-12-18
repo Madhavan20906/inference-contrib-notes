@@ -1,6 +1,6 @@
 <!-- Draft for Madhavan to edit. Before opening:
   1. Run apply-74130.sh in your fork's clone (it adds your sign-off after you confirm).
-  2. Run the Kaggle notebook and paste its Result block over the [FILL] line.
+  2. Run the Colab notebook and paste its Result block over the [FILL] line.
   3. Rewrite the two [EDIT] spots in your own words. Delete this comment block.
   4. Fill in the vLLM PR template's checklist (tick "AI assistance was used").
 Title: [Bugfix][Kernel] Use int64 offsets in Triton kernels that pass 2**31 elements
@@ -32,7 +32,7 @@ If maintainers prefer to land #74813, I'm happy to move these tests there instea
 
 ### Result
 
-[FILL: paste the Result block from the Kaggle notebook's last cell, replacing this line and the heading above]
+[FILL: paste the Result block from the notebook's last cell, replacing this line and the heading above]
 
 ---
 
