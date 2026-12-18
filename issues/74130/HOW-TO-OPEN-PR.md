@@ -2,14 +2,21 @@
 
 You need git and Python on any machine: your laptop, WSL on Windows, or GitHub Codespaces on your fork (free tier is enough, no GPU needed for these steps). The GPU part is the Kaggle notebook, which you run separately.
 
-## Update, Dec 16
-A second PR for this issue, #74813, was opened on Dec 16 (no tests). Before you open yours, read #74813 and its comments. Then either open yours with the "Relation to #74813" paragraph in `PR.md`, or offer your tests on #74813 instead. Don't open yours without that paragraph: an unexplained second PR reads as a duplicate.
+## Fast path (Dec 18): three things to do
+Your claim is already on the issue. #74813 (opened Dec 16, no tests, no review yet) overlaps; `PR.md` explains how yours differs.
 
-## 0. Claim the issue (now)
-Post the text in `claim-comment.md` as a comment on https://github.com/vllm-project/vllm/issues/74130. If someone else has already claimed it or opened a PR, stop and tell me.
+1. **Kaggle.** Download `kaggle_74130_t4.ipynb` from this repo. On kaggle.com: Create > New Notebook > File > Import Notebook, pick the file. Right panel: Accelerator **GPU T4 x1**, Internet **on**. Run all. The last cell prints a **Result** block (also saved as `RESULT-BLOCK.md` in the Output panel). If a cell prints `NEXT STEP:`, do what it says, or send me the output.
+2. **Your branch.** While Kaggle runs, fork vLLM on GitHub (section 2 below, one time), set your git name and email, then from inside your fork's clone run:
+   ```bash
+   bash ../inference-contrib-notes/issues/74130/apply-74130.sh
+   ```
+   (Clone this notes repo next to your fork first if you haven't.) It makes the branch from today's main, applies the patch, shows you the DCO and adds your sign-off only when you type `I certify`, runs ruff, and prints the push command and the link to open the PR. Read `git show HEAD`, then push.
+3. **Open the PR.** Paste `PR.md` (from `### Motivation` down) as the description. Paste the Kaggle Result block over the `[FILL]` line, rewrite the two `[EDIT]` spots in your own words, and tick "AI assistance was used" in the template's checklist. Read `REVIEWER-QA.md` before you click Create.
+
+The sections below are the same steps by hand, if the script stops.
 
 ## 1. Run the Kaggle notebook
-Upload `kaggle_74130_t4.ipynb` to Kaggle, set Accelerator to GPU T4 and Internet to on, then Run all. Save the outputs of sections 2 to 4; they go into the PR description.
+Upload `kaggle_74130_t4.ipynb` to Kaggle, set Accelerator to GPU T4 and Internet to on, then Run all. Copy the Result block from the last cell; it goes into the PR description.
 
 ## 2. Fork and clone (one time)
 1. Open https://github.com/vllm-project/vllm and click **Fork**. Keep the default name, uncheck nothing.
@@ -23,8 +30,9 @@ git fetch upstream
 3. Set your identity. The email must be one GitHub knows for your account; the private noreply one works:
 ```bash
 git config user.name "Your Full Name"
-git config user.email "Madhavan20906@users.noreply.github.com"
+git config user.email "<the noreply address shown in GitHub Settings > Emails>"
 ```
+The noreply address looks like `12345678+Madhavan20906@users.noreply.github.com`; copy yours from that page.
 
 ## 3. Put the fix on a branch, signed by you
 ```bash
