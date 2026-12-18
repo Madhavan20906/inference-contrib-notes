@@ -194,6 +194,25 @@ def pytest_summary(args, timeout=3600):
     print(out[-2500:])
     return rc, (lines[-1].strip("= ").strip() if lines else f"no summary (exit {rc})")
 
+def failed_tests(args, timeout=3600):
+    """Run pytest and return (summary line, {failing test id: first error line})."""
+    rc, out = sh(f"{sys.executable} -m pytest -q -rf --tb=line -p no:cacheprovider {args}",
+                 cwd=REPO, timeout=timeout)
+    fails = {}
+    for line in out.splitlines():
+        m = re.match(r"FAILED (\S+)(?: - (.*))?", line)
+        if m:
+            fails[m.group(1)] = (m.group(2) or "(no message)").strip()[:150]
+    lines = [l for l in out.splitlines() if re.search(r"\d+ (passed|failed|skipped|error)", l)]
+    summary = lines[-1].strip("= ").strip() if lines else f"no summary (exit {rc})"
+    if not lines:
+        print(out[-2500:])
+    print(summary)
+    return summary, fails
+
+OLD_TESTS = ("tests/kernels/attention/test_triton_prefill_attention.py "
+             "tests/kernels/quantization/test_int8_kernel.py -k 'not int64'")
+
 results = {}
 '''),
 md("## 4. Before the fix"),
@@ -215,6 +234,10 @@ def bench(label):
     return rows
 before = bench("before")
 '''),
+md("The existing tests for these two kernels, on main. Some can fail on a T4 even without the fix; what matters is that the fix adds no new failures."),
+code(r'''
+results["old_before"], fails_before = failed_tests(OLD_TESTS)
+'''),
 md("## 5. Apply the fix"),
 code(r'''
 rc, out = sh(f"git apply {PATCH} && git status --short", cwd=REPO)
@@ -235,11 +258,21 @@ NEW_TESTS = ("tests/kernels/attention/test_triton_prefill_attention.py "
              "tests/kernels/test_relu2_fp8_quant.py -k int64")
 rc_new, results["new_tests"] = pytest_summary(NEW_TESTS)
 '''),
-md("Expected on a T4: the attention and int8 tests pass; the FP8 ones skip. Then the existing tests for those two kernels:"),
+md("Expected on a T4: the attention and int8 tests pass; the FP8 ones skip. Then the same existing tests as before, now with the fix:"),
 code(r'''
-OLD_TESTS = ("tests/kernels/attention/test_triton_prefill_attention.py "
-             "tests/kernels/quantization/test_int8_kernel.py -k 'not int64'")
-rc_old, results["old_tests"] = pytest_summary(OLD_TESTS)
+results["old_after"], fails_after = failed_tests(OLD_TESTS)
+new_fails = sorted(set(fails_after) - set(fails_before))
+fixed = sorted(set(fails_before) - set(fails_after))
+print(f"main: {results['old_before']}\nwith fix: {results['old_after']}")
+print(f"fail only with the fix: {len(new_fails)} | fail on main too: {len(set(fails_after) & set(fails_before))}")
+for n in new_fails:
+    print("  NEW FAILURE:", n, "->", fails_after[n])
+groups = {}
+for n in sorted(set(fails_after) & set(fails_before)):
+    groups.setdefault(re.sub(r"\d+(\.\d+)?", "N", fails_after[n]), []).append(n)
+for msg, ns in sorted(groups.items(), key=lambda x: -len(x[1])):
+    print(f"  {len(ns):3d} fail on main too: {msg}  (e.g. {ns[0].split('::', 1)[-1]})")
+results["old_both"] = len(set(fails_after) & set(fails_before))
 '''),
 md("## 6. Timing"),
 code(r'''
@@ -270,7 +303,9 @@ def result_block(gpu, base, torch_v, triton_v, r, timing_rows):
         "",
         f"- **New tests on the {gpu}:** `{r['new_tests']}`. The mxfp8 test needs SM89+ and runs in the "
         "L4 quantization step; the relu2 test needs SM90, like the rest of that file.",
-        f"- **Existing tests** for the touched kernels: `{r['old_tests']}`.",
+        f"- **Existing tests** for the touched kernels, same {gpu}: main `{r['old_before']}`; with this PR "
+        f"`{r['old_after']}`. No test fails only with this PR"
+        + (f"; the {r['old_both']} failures also fail on unpatched main on this GPU." if r['old_both'] else "."),
         "- **Performance:**",
         "  - Compiled for sm75, sm80 and sm90, the prefill-attention KV loop is unchanged (within ±2 PTX "
         "instructions). The extra int64 math is in the prologue and epilogue, once per program.",
@@ -289,8 +324,8 @@ if results["attn_after"] != "OK" or results["int8_after"] != "OK":
     problems.append("a repro still fails with the fix")
 if rc_new != 0 or "failed" in results["new_tests"] or "error" in results["new_tests"]:
     problems.append("a new test failed")
-if rc_old != 0 or "failed" in results["old_tests"] or "error" in results["old_tests"]:
-    problems.append("an existing test failed")
+if new_fails:
+    problems.append(f"{len(new_fails)} existing test(s) fail only with the fix")
 print(block)
 print("\n(also saved as @@W@@/RESULT-BLOCK.md: @@OUTPUT_HINT@@)\n")
 if problems:

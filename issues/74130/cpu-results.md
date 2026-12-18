@@ -32,3 +32,9 @@ vLLM main `2dfbac46`: the patch still applies cleanly and none of its files chan
 ## Dec 18, later
 - Patch applies on main `3555160a`. `apply-74130.sh` tested on a local copy of that main: branch made, patch applied, `[Bugfix]` title kept, sign-off added only after "I certify", ruff check and format pass.
 - Notebook rebuilt by `tools/make_notebook.py`: installs today's main (falls back to `bded28aa`), stops with NEXT STEP messages on setup problems, and prints a Result block for PR.md. Its formatting code was tested here with sample numbers; the notebook itself hasn't run on a GPU yet.
+
+## Colab T4 run, Dec 18 (his run, vLLM main 9d96fcd5)
+- Repros: attention and int8 both illegal memory access on main, OK with the fix. New tests: 2 passed, 2 skipped (FP8). Timing within ±1% except a 0.006 ms case.
+- Existing tests with the fix: 38 failed, 148 passed. Not yet compared with main. `tools/compare_existing_tests_cell.py` runs them on both in the same session.
+- Compiling the attention kernel for sm75 here: fp16, bf16 and fp32 all compile; sm75 has no MMA path in Triton (FMA fallback), 16-bit tiles use 64 KB shared memory. The patch doesn't change math, so failures caused by it would be a surprise; the comparison will settle it.
+- Notebooks now run the existing tests before and after and only stop on failures that happen with the fix alone.
