@@ -28,3 +28,7 @@ vLLM main `2dfbac46`: the patch still applies cleanly and none of its files chan
 
 - Patch applies cleanly on vLLM main `3555160a`; none of the patched source files changed since Dec 16.
 - Read PR #74813's diff (fetched `pull/74813/head`): 4 lines in 4 files. int8 `row_id`, mxfp8 `offs_m` and relu2 `offsets` match ours character for character. Attention widens the start index (our rejected first draft, `perf/tpa_fix.py`). No change to `_per_token_group_quant_int8`. No tests.
+
+## Dec 18, later
+- Patch applies on main `3555160a`. `apply-74130.sh` tested on a local copy of that main: branch made, patch applied, `[Bugfix]` title kept, sign-off added only after "I certify", ruff check and format pass.
+- Notebook rebuilt by `tools/make_notebook.py`: installs today's main (falls back to `bded28aa`), stops with NEXT STEP messages on setup problems, and prints a Result block for PR.md. Its formatting code was tested here with sample numbers; the notebook itself hasn't run on a GPU yet.

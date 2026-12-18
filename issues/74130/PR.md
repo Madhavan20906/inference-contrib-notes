@@ -1,9 +1,8 @@
 <!-- Draft for Madhavan to edit. Before opening:
-  1. Apply fix-74130.patch on a branch of your fork, read every line, then sign it:
-       git am --signoff fix-74130.patch   (or: git commit --amend -s)
-     The Signed-off-by line is your own DCO certification, so add it yourself.
-  2. Run the Kaggle notebook and replace every [FILL] below with your real output.
-  3. Fill in the vLLM PR template's checklist (tick "AI assistance was used").
+  1. Run apply-74130.sh in your fork's clone (it adds your sign-off after you confirm).
+  2. Run the Kaggle notebook and paste its Result block over the [FILL] line.
+  3. Rewrite the two [EDIT] spots in your own words. Delete this comment block.
+  4. Fill in the vLLM PR template's checklist (tick "AI assistance was used").
 Title: [Bugfix][Kernel] Use int64 offsets in Triton kernels that pass 2**31 elements
 -->
 
@@ -33,20 +32,7 @@ If maintainers prefer to land #74813, I'm happy to move these tests there instea
 
 ### Result
 
-- **Fails before, passes after, on a T4** (`bded28aa`):
-
-  | Repro | main | this PR |
-  |---|---|---|
-  | prefill attention, sequence at token 174,763 | [FILL: illegal memory access / WRONG] | [FILL: OK] |
-  | `per_token_quant_int8`, (262145, 8192) | [FILL] | [FILL] |
-
-- **New tests on the T4:** [FILL: exact pytest summary line and time, e.g. "2 passed, 3 skipped in N s"]. The mxfp8 test needs SM89+ and runs in the L4 quantization step. The relu2 test needs SM90, like the rest of that file.
-- **Existing tests** for the touched kernels: [FILL: summary line].
-- **Performance:**
-  - Compiled for sm75, sm80 and sm90, the prefill-attention KV loop is unchanged (within ±2 PTX instructions). The extra int64 math is in the prologue and epilogue, once per program.
-  - T4 timing, before → after:
-
-    [FILL: paste the table from the notebook]
+[FILL: paste the Result block from the Kaggle notebook's last cell, replacing this line and the heading above]
 
 ---
 
@@ -54,6 +40,6 @@ If maintainers prefer to land #74813, I'm happy to move these tests there instea
 
 - **Why not make every offset int64?** The per-tile terms are bounded by BLOCK × stride, which can't overflow. Making them int64 roughly triples the 64-bit address ops outside the loop for no benefit.
 - **A single long sequence is covered too.** The tile's starting row and the loop's K/V row are both int64.
-- **The FP8 kernels (mxfp8, relu2)** were checked by reading Triton's IR: every row or flat pointer offset is i64 after the change and i32 before. I couldn't run them at size: [FILL: say which hardware you ran them on, or that you couldn't].
+- **The FP8 kernels (mxfp8, relu2)** were checked by reading Triton's IR: every row or flat pointer offset is i64 after the change and i32 before. I couldn't run them at size, because they need SM89+ (mxfp8) and SM90 (relu2) and I tested on a T4; their new tests will run in vLLM's L4 and H100 CI. [EDIT if you ran them on other hardware.]
 
 AI assistance: I used Claude to trace the kernels, write CPU reproducers (`TRITON_INTERPRET=1`) and draft the change and tests. I reviewed every changed line, ran the reproducers and tests above myself, and can answer questions about the change.
