@@ -19,3 +19,7 @@ State on 2026-12-12: no fix branches yet. Every candidate issue checked so far i
 ## PR #2: vLLM #76139 (Dec 21)
 
 KV offload tiering: roll back a store job when a secondary tier's `submit_store()` raises. Everything is in `issues/76139/`; start with its README.
+
+## PR #2 (second try): vLLM #76292 (Dec 21)
+
+Attention metadata: honour the stride of `out` in `compute_token_to_req_indices`. Everything is in `issues/76292/`; start with its README.
