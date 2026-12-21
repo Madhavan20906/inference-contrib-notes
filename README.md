@@ -15,3 +15,7 @@ State on 2026-12-12: no fix branches yet. Every candidate issue checked so far i
 
 ## Issues in progress
 - [`issues/74130/`](issues/74130/README.md): vLLM #74130, int32 offset overflow in four Triton kernels. Fix, tests, Kaggle notebook, design note, PR draft and a first-PR guide.
+
+## PR #2: vLLM #76139 (Dec 21)
+
+KV offload tiering: roll back a store job when a secondary tier's `submit_store()` raises. Everything is in `issues/76139/`; start with its README.
