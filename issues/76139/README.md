@@ -1,5 +1,7 @@
 # vLLM #76139: roll back a store job when `submit_store()` raises (PR #2)
 
+**Status Dec 21, 07:31 UTC: another contributor opened PR #76171 for this issue before you claimed it. Don't open this one; it would be a duplicate.** The package is kept for reference.
+
 Bug: https://github.com/vllm-project/vllm/issues/76139 (KV offload tiering, CPU-testable).
 
 ## Your steps, in order
