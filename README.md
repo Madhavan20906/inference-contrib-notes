@@ -27,3 +27,7 @@ Attention metadata: honour the stride of `out` in `compute_token_to_req_indices`
 ## vLLM #76677 (Dec 22)
 
 Dots tool parser: keep whitespace of string arguments. Everything is in `issues/76677/`; start with its README.
+
+## vLLM #76822 (Dec 22)
+
+JSON tool arguments: keep `null` and `"null"` as written. Everything is in `issues/76822/`; start with its README.

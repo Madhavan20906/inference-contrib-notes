@@ -1,0 +1,234 @@
+From ca2403bb371a263cbcad0f56268de9f82aeec2d0 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 10:22:44 +0000
+Subject: [PATCH] [Bugfix][Tool Parser] Keep null and "null" as written in JSON
+ tool arguments
+
+Fixes #76822. For formats whose tool arguments are JSON
+(`tool_args_json=True`, e.g. granite and llama3_json), _fix_arg_types()
+ran each decoded value through coerce_to_schema_type(), which is meant
+for raw-text values. A decoded null became the string "null" for a
+string schema, and a decoded "null" became null for `str | None`.
+
+_coerce_dict()/_coerce_value() now take `json_typed`, passed from the
+config's tool_args_json. When set, a None value is left alone, and a
+string is not turned into None if the schema accepts strings
+(new schema_accepts_string() helper). Other JSON coercions and all
+raw-text formats are unchanged.
+
+Tests: null and "null" for string and `str | None` schemas, including
+nested objects and arrays. The two existing tests that pinned the old
+behaviour now run with a raw-text config, where it still applies.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tests/parser/engine/test_parser_engine.py | 51 +++++++++++++++++++++--
+ vllm/parser/engine/parser_engine.py       | 27 +++++++++---
+ vllm/tool_parsers/utils.py                | 11 +++++
+ 3 files changed, 79 insertions(+), 10 deletions(-)
+
+diff --git a/tests/parser/engine/test_parser_engine.py b/tests/parser/engine/test_parser_engine.py
+index c642416d..f784c9ac 100644
+--- a/tests/parser/engine/test_parser_engine.py
++++ b/tests/parser/engine/test_parser_engine.py
+@@ -690,6 +690,11 @@ def _make_tool(name: str, properties: dict) -> ChatCompletionToolsParam:
+     )
+ 
+ 
++def _raw_args_config() -> ParserEngineConfig:
++    """A format whose arguments are raw text, not JSON (like the XML ones)."""
++    return dataclasses.replace(_combined_config(), tool_args_json=False)
++
++
+ class TestFixArgTypes:
+     """Tests for ParserEngine._fix_arg_types()."""
+ 
+@@ -705,12 +710,44 @@ class TestFixArgTypes:
+         result = engine._fix_arg_types('{"flag": true}', "f")
+         assert '"flag": "true"' in result
+ 
+-    def test_string_param_reverted_from_null(self):
++    def test_string_param_reverted_from_null_for_raw_args(self):
+         tool = _make_tool("f", {"val": {"type": "string"}})
+-        engine = _make_engine(tools=[tool])
++        engine = _make_engine(config=_raw_args_config(), tools=[tool])
+         result = engine._fix_arg_types('{"val": null}', "f")
+         assert '"val": "null"' in result
+ 
++    @pytest.mark.parametrize(
++        "schema",
++        [{"type": "string"}, {"anyOf": [{"type": "string"}, {"type": "null"}]}],
++        ids=["string", "optional_string"],
++    )
++    @pytest.mark.parametrize("value", [None, "null"], ids=["null", "null_string"])
++    def test_json_args_keep_null_and_null_string(self, schema, value):
++        """JSON arguments already say whether a value is null or the text
++        "null", so neither is turned into the other."""
++        tool = _make_tool("f", {"val": schema})
++        engine = _make_engine(tools=[tool])
++        original = json.dumps({"val": value})
++        assert json.loads(engine._fix_arg_types(original, "f")) == {"val": value}
++
++    def test_json_args_keep_nested_null(self):
++        tool = _make_tool(
++            "f",
++            {
++                "inner": {
++                    "type": "object",
++                    "properties": {"unit": {"type": "string"}},
++                },
++                "tags": {"type": "array", "items": {"type": "string"}},
++            },
++        )
++        engine = _make_engine(tools=[tool])
++        original = '{"inner": {"unit": null}, "tags": [null, "null"]}'
++        assert json.loads(engine._fix_arg_types(original, "f")) == {
++            "inner": {"unit": None},
++            "tags": [None, "null"],
++        }
++
+     def test_int_param_not_changed(self):
+         tool = _make_tool("f", {"count": {"type": "integer"}})
+         engine = _make_engine(tools=[tool])
+@@ -748,7 +785,6 @@ class TestFixArgTypes:
+             ({"flag": {"type": "boolean"}}, '{"flag": "true"}', '"flag": true'),
+             ({"flag": {"type": "boolean"}}, '{"flag": "false"}', '"flag": false'),
+             ({"val": {"type": "null"}}, '{"val": "null"}', '"val": null'),
+-            ({"val": {"type": ["string", "null"]}}, '{"val": "null"}', '"val": null'),
+             ({"score": {"type": "number"}}, '{"score": "108."}', '"score": 108'),
+         ],
+         ids=[
+@@ -757,7 +793,6 @@ class TestFixArgTypes:
+             "string_to_bool_true",
+             "string_to_bool_false",
+             "string_to_null",
+-            "string_to_null_union",
+             "trailing_dot_float",
+         ],
+     )
+@@ -772,6 +807,14 @@ class TestFixArgTypes:
+         result = engine._fix_arg_types(input_json, "f")
+         assert expected_substr in result
+ 
++    def test_null_string_to_null_union_for_raw_args(self):
++        """Raw (non-JSON) argument values are all text, so "null" means null
++        when the schema allows it."""
++        tool = _make_tool("f", {"val": {"type": ["string", "null"]}})
++        engine = _make_engine(config=_raw_args_config(), tools=[tool])
++        result = engine._fix_arg_types('{"val": "null"}', "f")
++        assert '"val": null' in result
++
+     def test_mixed_types_coerced(self):
+         tool = _make_tool(
+             "f",
+diff --git a/vllm/parser/engine/parser_engine.py b/vllm/parser/engine/parser_engine.py
+index 9d001e73..b9369e27 100644
+--- a/vllm/parser/engine/parser_engine.py
++++ b/vllm/parser/engine/parser_engine.py
+@@ -37,6 +37,7 @@ from vllm.tool_parsers.utils import (
+     extract_types_from_schema,
+     find_tool_name,
+     find_tool_properties,
++    schema_accepts_string,
+ )
+ from vllm.v1.token_buffer import rfind_tokens
+ 
+@@ -346,14 +347,24 @@ class ParserEngine(Parser):
+     # ── Schema-aware type correction ─────────────────────────────────
+ 
+     @staticmethod
+-    def _coerce_value(value: object, schema: dict) -> tuple[object, bool]:
++    def _coerce_value(
++        value: object, schema: dict, json_typed: bool = False
++    ) -> tuple[object, bool]:
+         """Coerce a single value according to its schema.
+ 
++        `json_typed` means the model wrote the arguments as JSON, so `null`
++        and the string `"null"` already have the types the model meant.
++
+         Returns `(coerced_value, changed)`.
+         """
++        if value is None and json_typed:
++            return value, False
++
+         if isinstance(value, str):
+             types = extract_types_from_schema(schema)
+             coerced = coerce_to_schema_type(value, types)
++            if coerced is None and json_typed and schema_accepts_string(types):
++                return value, False
+             if coerced is not value:
+                 return coerced, True
+             return value, False
+@@ -361,7 +372,7 @@ class ParserEngine(Parser):
+         if isinstance(value, dict):
+             nested_props = schema.get("properties")
+             if isinstance(nested_props, dict):
+-                _, changed = ParserEngine._coerce_dict(value, nested_props)
++                _, changed = ParserEngine._coerce_dict(value, nested_props, json_typed)
+                 return value, changed
+             return value, False
+ 
+@@ -371,7 +382,7 @@ class ParserEngine(Parser):
+                 changed = False
+                 for i, item in enumerate(value):
+                     coerced, item_changed = ParserEngine._coerce_value(
+-                        item, items_schema
++                        item, items_schema, json_typed
+                     )
+                     if item_changed:
+                         value[i] = coerced
+@@ -387,14 +398,16 @@ class ParserEngine(Parser):
+         return value, False
+ 
+     @staticmethod
+-    def _coerce_dict(args: dict, properties: dict) -> tuple[dict, bool]:
++    def _coerce_dict(
++        args: dict, properties: dict, json_typed: bool = False
++    ) -> tuple[dict, bool]:
+         """Coerce all values in *args* using *properties* schemas."""
+         changed = False
+         for key, value in args.items():
+             prop = properties.get(key)
+             if not isinstance(prop, dict):
+                 continue
+-            coerced, val_changed = ParserEngine._coerce_value(value, prop)
++            coerced, val_changed = ParserEngine._coerce_value(value, prop, json_typed)
+             if val_changed:
+                 args[key] = coerced
+                 changed = True
+@@ -525,7 +538,9 @@ class ParserEngine(Parser):
+         if not properties:
+             return args_json
+ 
+-        _, changed = self._coerce_dict(args, properties)
++        _, changed = self._coerce_dict(
++            args, properties, self.parser_engine_config.tool_args_json
++        )
+ 
+         if changed:
+             fixed = json.dumps(args, ensure_ascii=False)
+diff --git a/vllm/tool_parsers/utils.py b/vllm/tool_parsers/utils.py
+index 20a058ea..5efc5d1a 100644
+--- a/vllm/tool_parsers/utils.py
++++ b/vllm/tool_parsers/utils.py
+@@ -1195,6 +1195,17 @@ _TYPE_ALIASES: dict[str, str] = {
+ }
+ 
+ 
++def schema_accepts_string(schema_type: str | list[str]) -> bool:
++    """Whether the JSON Schema type(s) accept a string value."""
++    if isinstance(schema_type, str):
++        schema_type = [schema_type]
++    return any(
++        _TYPE_ALIASES.get(key, key) == "string"
++        for t in schema_type
++        for key in [t.strip().lower()]
++    )
++
++
+ def coerce_to_schema_type(value: str, schema_type: str | list[str]) -> Any:
+     """Best-effort coercion of a raw string value to a JSON Schema type.
+ 
+-- 
+2.43.0
+
