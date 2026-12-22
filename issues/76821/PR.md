@@ -19,7 +19,7 @@ Fixes #76821.
 
 ### Result
 
-Run on CPU, vLLM main `1491f68c` (Rust 1.95):
+Run on CPU, vLLM main `be8896db` (Rust 1.95):
 
 | | main | this PR |
 |---|---|---|
