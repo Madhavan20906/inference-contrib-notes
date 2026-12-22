@@ -38,4 +38,4 @@ Rust Gemma 4 parser: empty object before another argument. Taken: PRs #76839 and
 
 ## vLLM #76864 (Dec 22)
 
-API server: `/health` returns 500 instead of 503 on engine death for apps without `init_app_state`. Everything is in `issues/76864/`; start with its README.
+API server: `/health` returns 500 instead of 503 on engine death for apps without `init_app_state`. Taken: the reporter's PR #76871 and another, #76872. The package is in `issues/76864/`.

@@ -1,5 +1,7 @@
 # vLLM #76864: /health returns 500 instead of 503 on engine death (apps without init_app_state)
 
+> **Status (Dec 22, 7:05 PM IST): taken.** The reporter opened PR #76871 at 6:53 PM IST and another contributor opened #76872 at 6:54 PM IST, about 23 minutes after the issue was filed. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/76864 (API server, CPU only).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 6:43 PM IST.
