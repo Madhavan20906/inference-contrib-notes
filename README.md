@@ -34,4 +34,8 @@ JSON tool arguments: keep `null` and `"null"` as written. Everything is in `issu
 
 ## vLLM #76821 (Dec 22)
 
-Rust Gemma 4 parser: empty object before another argument. Everything is in `issues/76821/`; start with its README. (#76822 was taken by PR #76825.)
+Rust Gemma 4 parser: empty object before another argument. Taken: PRs #76839 and #76840 by other contributors.
+
+## vLLM #76864 (Dec 22)
+
+API server: `/health` returns 500 instead of 503 on engine death for apps without `init_app_state`. Everything is in `issues/76864/`; start with its README.

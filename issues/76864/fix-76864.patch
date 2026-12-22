@@ -1,0 +1,95 @@
+From 12b1a8a943d9c7a71616b489785b09d7505ae952 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 13:34:20 +0000
+Subject: [PATCH] [Bugfix][Frontend] Return 503 from /health on engine death
+ for apps without init_app_state
+
+serve_http resolves the keep-alive setting for apps that skipped
+init_app_state but only passed it to the watchdog. The /health handler
+and the EngineDeadError handler read it from app.state, so /health
+failed with AttributeError and returned 500 instead of 503.
+
+Store the resolved value on app.state.
+
+Fixes #76864
+---
+ .../launchers/test_terminate_if_errored.py    | 38 +++++++++++++++++++
+ vllm/entrypoints/launchers/launcher.py        |  3 ++
+ 2 files changed, 41 insertions(+)
+
+diff --git a/tests/entrypoints/unit_tests/launchers/test_terminate_if_errored.py b/tests/entrypoints/unit_tests/launchers/test_terminate_if_errored.py
+index c1990a04..252bed92 100644
+--- a/tests/entrypoints/unit_tests/launchers/test_terminate_if_errored.py
++++ b/tests/entrypoints/unit_tests/launchers/test_terminate_if_errored.py
+@@ -5,12 +5,16 @@
+ import asyncio
+ import contextlib
+ import socket
++from unittest.mock import AsyncMock
+ 
++import httpx
+ import pytest
+ import uvicorn
+ from fastapi import FastAPI
+ 
+ from vllm.entrypoints.launchers.launcher import serve_http, terminate_if_errored
++from vllm.entrypoints.serve.instrumentator.health import router as health_router
++from vllm.v1.engine.exceptions import EngineDeadError
+ 
+ 
+ class _EngineStates:
+@@ -99,3 +103,37 @@ async def test_serve_http_tolerates_app_without_init_app_state(monkeypatch):
+         serve_task.cancel()
+         with contextlib.suppress(asyncio.CancelledError):
+             await serve_task
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("env_value, expected", [("1", True), ("0", False)])
++async def test_health_returns_503_on_engine_death_without_init_app_state(
++    monkeypatch, env_value, expected
++):
++    """Regression: serve_http stores the keep-alive setting it resolves for an
++    app built without init_app_state, so /health can still report a dead
++    engine as 503 instead of failing with 500."""
++    monkeypatch.setenv("VLLM_KEEP_ALIVE_ON_ENGINE_DEATH", env_value)
++    app = FastAPI()
++    app.include_router(health_router)
++    engine = _EngineStates(errored=False, running=True)
++    engine.check_health = AsyncMock(side_effect=EngineDeadError())
++    app.state.engine_client = engine
++    sock = socket.socket()
++    sock.bind(("127.0.0.1", 0))
++    sock.listen(1)
++    port = sock.getsockname()[1]
++    serve_task = asyncio.create_task(
++        serve_http(app, sock, host="127.0.0.1", port=port, log_level="warning")
++    )
++    try:
++        await asyncio.sleep(0.5)
++        assert not serve_task.done()
++        async with httpx.AsyncClient(trust_env=False) as client:
++            response = await client.get(f"http://127.0.0.1:{port}/health")
++        assert response.status_code == 503
++        assert app.state.keep_alive_on_engine_death is expected
++    finally:
++        serve_task.cancel()
++        with contextlib.suppress(asyncio.CancelledError):
++            await serve_task
+diff --git a/vllm/entrypoints/launchers/launcher.py b/vllm/entrypoints/launchers/launcher.py
+index 208bb099..f1f1119e 100644
+--- a/vllm/entrypoints/launchers/launcher.py
++++ b/vllm/entrypoints/launchers/launcher.py
+@@ -292,6 +292,9 @@ async def serve_http(
+         # Apps built without init_app_state keep env-only control, like
+         # the pre-flag watchdog read.
+         keep_alive_on_engine_death = resolve_keep_alive_on_engine_death(False)
++        # Store the resolved value: the /health handler and the engine error
++        # handler read it from app.state.
++        app.state.keep_alive_on_engine_death = keep_alive_on_engine_death
+     watchdog_task = (
+         loop.create_task(
+             watchdog_loop(server, engine_client, keep_alive_on_engine_death)
+-- 
+2.43.0
+

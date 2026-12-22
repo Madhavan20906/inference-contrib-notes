@@ -1,5 +1,7 @@
 # vLLM #76821: Rust Gemma 4 parser, empty object before another argument
 
+> **Status (Dec 22, 6:45 PM IST): taken.** Two other contributors opened PRs #76839 and #76840 at 4:58 and 5:02 PM IST. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/76821 (Rust frontend parser, CPU only).
 
 Built before claiming, as you asked on Dec 22. This is the backup for #76822, which another
