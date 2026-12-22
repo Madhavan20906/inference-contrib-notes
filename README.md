@@ -31,3 +31,7 @@ Dots tool parser: keep whitespace of string arguments. Everything is in `issues/
 ## vLLM #76822 (Dec 22)
 
 JSON tool arguments: keep `null` and `"null"` as written. Everything is in `issues/76822/`; start with its README.
+
+## vLLM #76821 (Dec 22)
+
+Rust Gemma 4 parser: empty object before another argument. Everything is in `issues/76821/`; start with its README. (#76822 was taken by PR #76825.)

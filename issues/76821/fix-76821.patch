@@ -1,0 +1,75 @@
+From d8ef64b89f8590700a48335cb80f2779ba1cdb80 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 10:37:03 +0000
+Subject: [PATCH] [Bugfix][Rust Frontend] Parse an empty object before another
+ Gemma 4 argument
+
+Fixes #76821. gemma4_key took everything up to the next `:`, so right
+after the `{` of an empty object it read `},query` as a key and the
+whole tool call failed (`filters:{},query:...`), or, inside a list,
+gave a wrong object (`[{},{a:1}]` -> `[{"},{a": 1}]`).
+
+Stop a key at `}` and `,` too, so an empty object parses and the next
+argument is read normally.
+
+Adds tests for an empty object before another argument, in a list, and
+nested.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ rust/src/parser/src/unified/gemma4.rs | 31 ++++++++++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/rust/src/parser/src/unified/gemma4.rs b/rust/src/parser/src/unified/gemma4.rs
+index 5e810454..5e776bde 100644
+--- a/rust/src/parser/src/unified/gemma4.rs
++++ b/rust/src/parser/src/unified/gemma4.rs
+@@ -481,8 +481,13 @@ fn gemma4_pair(input: &mut &str) -> ModalResult<(String, Value)> {
+ }
+ 
+ /// Parse a Gemma4 bare key.
++///
++/// A key also stops at `}` and `,`, so right after the `{` of an empty object
++/// the next characters are not read as a key.
+ fn gemma4_key(input: &mut &str) -> ModalResult<String> {
+-    let key = take_till(1.., |char: char| char == ':').parse_next(input)?.trim();
++    let key = take_till(1.., |char: char| matches!(char, ':' | '}' | ','))
++        .parse_next(input)?
++        .trim();
+     if key.is_empty() {
+         return Err(ErrMode::Cut(ContextError::new()));
+     }
+@@ -1043,6 +1048,30 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn gemma4_empty_object_before_another_argument() {
++        let parsed = parse_gemma4_args(r#"filters:{},query:<|"|>cats<|"|>"#).unwrap();
++        assert_eq!(
++            Value::Object(parsed),
++            json!({"filters": {}, "query": "cats"})
++        );
++    }
++
++    #[test]
++    fn gemma4_empty_object_in_a_list() {
++        let parsed = parse_gemma4_args("items:[{},{a:1}]").unwrap();
++        assert_eq!(Value::Object(parsed), json!({"items": [{}, {"a": 1}]}));
++    }
++
++    #[test]
++    fn gemma4_nested_empty_objects() {
++        let parsed = parse_gemma4_args("a:{b:{},c:{}},d:{ }").unwrap();
++        assert_eq!(
++            Value::Object(parsed),
++            json!({"a": {"b": {}, "c": {}}, "d": {}})
++        );
++    }
++
+     #[test]
+     fn gemma4_parses_numbers_with_an_exponent() {
+         let output = collect_stream(&[
+-- 
+2.43.0
+

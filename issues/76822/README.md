@@ -1,5 +1,7 @@
 # vLLM #76822: keep `null` and `"null"` as written in JSON tool arguments
 
+**Status Dec 22, 3:50 PM IST: another contributor opened PR #76825 for this issue. Don't open this one.** Kept for reference.
+
 Bug: https://github.com/vllm-project/vllm/issues/76822 (tool-call parser engine, CPU only, no GPU).
 
 Built before claiming, as you asked on Dec 22. Free (no comments, no PR) at 3:48 PM IST Dec 22.
