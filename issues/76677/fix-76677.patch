@@ -1,0 +1,150 @@
+From 0ca18f2d46eab7be12664b9542aac4956f4444bf Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 04:16:23 +0000
+Subject: [PATCH] [Bugfix][Tool Parser] Keep whitespace of string arguments in
+ the dots tool parser
+
+Fixes #76677. DotsToolParser called .strip() on every parameter value,
+so a string argument lost the indentation of its first line and its
+final newline (for example code passed to an edit tool).
+
+The dots chat template writes one newline on each side of a parameter
+value. For string-typed parameters, remove only that newline on each
+side and keep the rest; other types are still stripped before
+conversion. Same approach as the Qwen3 parser's _trim_wrapping_newlines.
+
+Adds non-streaming and streaming tests with an indented multi-line
+string argument.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tests/tool_parsers/test_dots_tool_parser.py | 42 +++++++++++++++++++++
+ vllm/tool_parsers/dots_tool_parser.py       | 35 +++++++++++++----
+ 2 files changed, 70 insertions(+), 7 deletions(-)
+
+diff --git a/tests/tool_parsers/test_dots_tool_parser.py b/tests/tool_parsers/test_dots_tool_parser.py
+index 7ab09c6b..156f6d80 100644
+--- a/tests/tool_parsers/test_dots_tool_parser.py
++++ b/tests/tool_parsers/test_dots_tool_parser.py
+@@ -149,6 +149,48 @@ def test_non_stream_supports_multiple_invokes_and_json_fallback(
+     ]
+ 
+ 
++CODE_ARG = "    if x:\n        return 1\n"
++
++
++def _code_call_text() -> str:
++    # The chat template writes one newline on each side of a parameter value.
++    return (
++        "<dots_function_call>\n"
++        '<invoke name="edit">\n'
++        f'<parameter name="old_str">\n{CODE_ARG}\n</parameter>\n'
++        '<parameter name="count">\n2\n</parameter>\n'
++        "</invoke>\n"
++        "</dots_function_call>"
++    )
++
++
++def _edit_request() -> ChatCompletionRequest:
++    return _request(
++        [_tool("edit", {"old_str": {"type": "string"}, "count": {"type": "integer"}})]
++    )
++
++
++def test_non_stream_keeps_string_argument_whitespace(parser: DotsToolParser) -> None:
++    result = parser.extract_tool_calls(_code_call_text(), _edit_request())
++
++    assert result.tools_called
++    assert json.loads(result.tool_calls[0].function.arguments) == {
++        "old_str": CODE_ARG,
++        "count": 2,
++    }
++
++
++def test_streaming_keeps_string_argument_whitespace(parser: DotsToolParser) -> None:
++    text = _code_call_text()
++    chunks = [text[i : i + 7] for i in range(0, len(text), 7)]
++
++    messages = _stream(parser, chunks, _edit_request())
++
++    calls = [call for message in messages for call in message.tool_calls]
++    arguments = "".join(get_function_delta(call).arguments or "" for call in calls)
++    assert json.loads(arguments) == {"old_str": CODE_ARG, "count": 2}
++
++
+ def test_non_stream_unknown_tool_is_left_as_content(parser: DotsToolParser) -> None:
+     request = _request([_tool("search", {"query": {"type": "string"}})])
+     text = (
+diff --git a/vllm/tool_parsers/dots_tool_parser.py b/vllm/tool_parsers/dots_tool_parser.py
+index 8907d1ba..0b062648 100644
+--- a/vllm/tool_parsers/dots_tool_parser.py
++++ b/vllm/tool_parsers/dots_tool_parser.py
+@@ -27,6 +27,8 @@ from vllm.tool_parsers.utils import is_complete_json, partial_tag_overlap
+ 
+ logger = init_logger(__name__)
+ 
++_STRING_TYPES = frozenset({"string", "str", "text"})
++
+ 
+ class DotsToolParser(ToolParser):
+     """Parse Dots tool calls in their XML wrapper format.
+@@ -79,17 +81,30 @@ class DotsToolParser(ToolParser):
+         return value
+ 
+     @staticmethod
+-    def _convert_param_value(value: str, param_type: Any) -> Any:
+-        if value.lower() == "null":
+-            return None
+-
++    def _normalize_param_type(param_type: Any) -> str:
+         if isinstance(param_type, list):
+             param_type = next((item for item in param_type if item != "null"), "string")
+         if not isinstance(param_type, str):
+             param_type = str(param_type)
+-        param_type = param_type.lower()
++        return param_type.lower()
++
++    @staticmethod
++    def _trim_wrapping_newlines(value: str) -> str:
++        """Remove the one newline the chat template puts on each side."""
++        if value.startswith("\n"):
++            value = value[1:]
++        if value.endswith("\n"):
++            value = value[:-1]
++        return value
++
++    @classmethod
++    def _convert_param_value(cls, value: str, param_type: Any) -> Any:
++        if value.lower() == "null":
++            return None
++
++        param_type = cls._normalize_param_type(param_type)
+ 
+-        if param_type in {"string", "str", "text"}:
++        if param_type in _STRING_TYPES:
+             return value
+         if param_type in {"integer", "int"}:
+             try:
+@@ -169,12 +184,18 @@ class DotsToolParser(ToolParser):
+ 
+         for parameter in self._parameter_regex.finditer(match.group("body")):
+             param_name = self._extract_name(parameter.group("name"))
+-            value = parameter.group("value").strip()
+             param_type: Any = "string"
+             if param_name in properties:
+                 param_type = (
+                     self._resolve_param_type(properties[param_name], defs) or "string"
+                 )
++            raw_value = parameter.group("value")
++            # Keep the whitespace of string values (indentation, a final
++            # newline); drop only the newline the template wraps them in.
++            if self._normalize_param_type(param_type) in _STRING_TYPES:
++                value = self._trim_wrapping_newlines(raw_value)
++            else:
++                value = raw_value.strip()
+             arguments[param_name] = self._convert_param_value(value, param_type)
+ 
+         return {"name": name, "arguments": arguments}
+-- 
+2.43.0
+

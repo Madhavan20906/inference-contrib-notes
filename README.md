@@ -23,3 +23,7 @@ KV offload tiering: roll back a store job when a secondary tier's `submit_store(
 ## PR #2 (second try): vLLM #76292 (Dec 21)
 
 Attention metadata: honour the stride of `out` in `compute_token_to_req_indices`. Everything is in `issues/76292/`; start with its README.
+
+## vLLM #76677 (Dec 22)
+
+Dots tool parser: keep whitespace of string arguments. Everything is in `issues/76677/`; start with its README.
