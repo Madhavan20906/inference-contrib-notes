@@ -1,0 +1,136 @@
+From 7b53a85fa67022c2567e31ab3930d1f997d7d62c Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:21:22 +0000
+Subject: [PATCH] [Bugfix][Rust Frontend] Pass absent tools and documents to HF
+ chat templates as none
+
+Transformers always passes `tools` and `documents` to a chat template,
+as None when the request has neither. The Rust renderer left them
+undefined, so `tools is none` was false: OLMo 3 Instruct's template
+gave a request without tools the function-calling system prompt with
+`<functions>null</functions>`.
+
+Render with `tools` and `documents` set to none unless a template kwarg
+or the request sets them. Also make the `iterable` test false for none,
+as in Jinja2, so guards like `tools is iterable and tools | length > 0`
+still short-circuit when tools is none.
+
+Fixes #76899
+---
+ rust/src/chat/src/renderer/hf/template.rs | 72 +++++++++++++++++++++++
+ 1 file changed, 72 insertions(+)
+
+diff --git a/rust/src/chat/src/renderer/hf/template.rs b/rust/src/chat/src/renderer/hf/template.rs
+index ca076d02..41a8f7ee 100644
+--- a/rust/src/chat/src/renderer/hf/template.rs
++++ b/rust/src/chat/src/renderer/hf/template.rs
+@@ -14,6 +14,7 @@ use std::ffi::OsStr;
+ use std::iter;
+ use std::path::Path;
+ 
++use minijinja::value::merge_maps;
+ use minijinja::{Environment, Error as MinijinjaError, ErrorKind, Value};
+ use serde::{Deserialize, Serialize};
+ use serde_json::{self};
+@@ -56,6 +57,11 @@ pub(super) fn request_template_fuel(value: Option<&OsStr>) -> Result<Option<u64>
+ /// Render the `chat` template of `env` with `ctx`.
+ fn render(env: &Environment<'_>, ctx: TemplateContext<'_>) -> Result<String> {
+     let tmpl = env.get_template("chat")?;
++    // Transformers always passes `tools` and `documents`, as `None` when the
++    // request has neither, so templates may check `tools is none`. Give the
++    // absent ones `none`; values from `ctx` win (`merge_maps` keeps the last).
++    let absent = Value::from_iter([("tools", Value::from(())), ("documents", Value::from(()))]);
++    let ctx = merge_maps([absent, Value::from_serialize(&ctx)]);
+     tmpl.render(ctx).map_err(|error| match error.kind() {
+         ErrorKind::OutOfFuel => TemplateError::OutOfFuel(error),
+         _ => TemplateError::Jinja(error),
+@@ -75,6 +81,7 @@ fn build_environment(template: String) -> Result<Environment<'static>> {
+     env.add_filter("tojson", hf_tojson_filter);
+     env.add_filter("length", length);
+     env.add_filter("count", length);
++    env.add_test("iterable", is_iterable);
+     env.add_function("__hf_generation", render_generation);
+     env.add_function("strftime_now", |format: String| {
+         // Like Python on glibc, keep unknown directives and a trailing '%' literal.
+@@ -103,6 +110,13 @@ fn length(value: &Value) -> std::result::Result<usize, MinijinjaError> {
+     minijinja::filters::length(value)
+ }
+ 
++/// Jinja2's `iterable` test, which is Python's `iter`: `none` is not iterable.
++/// MiniJinja iterates `none` as empty, so without this a guard such as
++/// `tools is iterable and tools | length > 0` reaches `length` on a `none` tools.
++fn is_iterable(value: &Value) -> bool {
++    !value.is_none() && value.try_iter().is_ok()
++}
++
+ /// Error source attached by [`raise_exception`], so that an exception thrown
+ /// by the template can be told apart from a template that fails to render.
+ #[derive(Debug, ThisError)]
+@@ -443,6 +457,64 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn test_absent_tools_and_documents_are_none() {
++        // The tools check of OLMo 3 Instruct's chat template.
++        let template = compile(
++            "{% if tools is none %}none{% else %}{{ tools | tojson }}{% endif %} \
++             {{ documents is none }}"
++                .to_string(),
++            ChatTemplateContentFormatOption::Auto,
++        )
++        .unwrap();
++        assert_eq!(
++            template.apply(TemplateContext::default()).unwrap(),
++            "none True"
++        );
++    }
++
++    #[test]
++    fn test_none_is_not_iterable() {
++        let template = compile(
++            "{{ none is iterable }} {{ missing is iterable }} {{ 'ab' is iterable }} \
++             {{ [1] is iterable }} {{ {'a': 1} is iterable }} {{ 1 is iterable }}"
++                .to_string(),
++            ChatTemplateContentFormatOption::Auto,
++        )
++        .unwrap();
++        assert_eq!(
++            template.apply(TemplateContext::default()).unwrap(),
++            "False True True True True False"
++        );
++    }
++
++    #[test]
++    fn test_tools_and_documents_still_come_from_kwargs_and_request() {
++        let template = compile(
++            "{{ tools is none }} {{ tools[0].name }} {{ documents[0].title }}".to_string(),
++            ChatTemplateContentFormatOption::Auto,
++        )
++        .unwrap();
++        let kwargs = HashMap::from([(
++            "tools".to_string(),
++            serde_json::json!([{"name": "from_kwargs"}]),
++        )]);
++        let documents = [ChatDocument::from([(
++            "title".to_string(),
++            "from_request".to_string(),
++        )])];
++
++        let result = template
++            .apply(TemplateContext {
++                template_kwargs: Some(&kwargs),
++                documents: Some(&documents),
++                ..Default::default()
++            })
++            .unwrap();
++
++        assert_eq!(result, "False from_kwargs from_request");
++    }
++
+     #[test]
+     fn test_length_of_undefined_is_zero() {
+         // The tools guard of `examples/tool_chat_template_hermes.jinja`.
+-- 
+2.43.0
+

@@ -39,3 +39,7 @@ Rust Gemma 4 parser: empty object before another argument. Taken: PRs #76839 and
 ## vLLM #76864 (Dec 22)
 
 API server: `/health` returns 500 instead of 503 on engine death for apps without `init_app_state`. Taken: the reporter's PR #76871 and another, #76872. The package is in `issues/76864/`.
+
+## vLLM #76899 (Dec 22)
+
+Rust frontend chat renderer: absent `tools`/`documents` should be `none` (OLMo 3 Instruct gets the tools prompt). Everything is in `issues/76899/`; start with its README.
