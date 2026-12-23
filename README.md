@@ -43,3 +43,7 @@ API server: `/health` returns 500 instead of 503 on engine death for apps withou
 ## vLLM #76899 (Dec 22)
 
 Rust frontend chat renderer: absent `tools`/`documents` should be `none` (OLMo 3 Instruct gets the tools prompt). Everything is in `issues/76899/`; start with its README.
+
+## vLLM #77003 (Dec 23)
+
+Hermes tool parser drops a trailing `<` when streaming. Everything is in `issues/77003/`; start with its README.

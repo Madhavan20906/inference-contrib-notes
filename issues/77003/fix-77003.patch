@@ -1,0 +1,166 @@
+From d1f95f76c0453b7e8493ee0ab5bdd1a9383210ab Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 04:16:43 +0000
+Subject: [PATCH] [Bugfix][Tool Parser] Send the hermes parser's held-back text
+ when the stream ends
+
+The hermes tool parser holds back text that could be the start of
+<tool_call>, such as a trailing "<". Nothing sent it when the stream
+ended, so a streamed answer that ended with "<" lost it, and an answer
+of just "<" arrived empty.
+
+Add finish_streaming() to the hermes parser, which returns the held-back
+text when no tool call started, and have DelegatingParser call a tool
+parser's finish_streaming() at stream end even when the parser is not
+engine-based.
+
+Fixes #77003
+---
+ tests/parser/test_streaming.py          | 62 +++++++++++++++++++++++++
+ vllm/parser/abstract_parser.py          | 10 +++-
+ vllm/tool_parsers/hermes_tool_parser.py | 15 ++++++
+ 3 files changed, 85 insertions(+), 2 deletions(-)
+
+diff --git a/tests/parser/test_streaming.py b/tests/parser/test_streaming.py
+index afe62309..b44b379d 100644
+--- a/tests/parser/test_streaming.py
++++ b/tests/parser/test_streaming.py
+@@ -3,6 +3,7 @@
+ 
+ import json
+ from types import SimpleNamespace
++from unittest.mock import MagicMock
+ 
+ import pytest
+ 
+@@ -895,3 +896,64 @@ def test_engine_reasoning_hermes_tool_multibyte_holdback(tokenizer, request_obj)
+     )
+     assert json.loads(tool_args) == {"city": city}
+     assert content == ""
++
++
++def _stream_chunks_then_finish(parser, chunks, request):
++    """Stream `chunks` one per delta, then end the stream on the last one."""
++    results: list[DeltaMessage | None] = []
++    prompt_token_ids: list[int] | None = []
++    for i, chunk in enumerate(chunks):
++        results.append(
++            parser.parse_delta(
++                chunk,
++                [i],
++                request,
++                prompt_token_ids=prompt_token_ids,
++                finished=i == len(chunks) - 1,
++            )
++        )
++        prompt_token_ids = None
++    return results
++
++
++@pytest.mark.parametrize(
++    "chunks",
++    [
++        ["<"],
++        ["3 ", "<"],
++        ["while i ", "<"],
++        ["a <", "tool"],
++        ["<tool_", "call"],
++    ],
++)
++def test_parse_delta_hermes_sends_held_back_text_at_stream_end(chunks, request_obj):
++    """Text held back as a possible `<tool_call>` prefix is content once the
++    stream ends without a tool call."""
++    parser = make_parser(MagicMock(), reasoning=False, tool=True)
++
++    results = _stream_chunks_then_finish(parser, chunks, request_obj)
++
++    _, content, tool_calls = collect_fields(results)
++    assert content == "".join(chunks)
++    assert tool_calls == []
++
++
++def test_parse_delta_hermes_tool_call_not_flushed_as_content(request_obj):
++    """A stream that started a tool call sends no tag text as content."""
++    parser = make_parser(MagicMock(), reasoning=False, tool=True)
++    chunks = [
++        "Sure. ",
++        "<tool_call>",
++        '{"name": "get_weather", "arguments": {"city": "Dallas"}}',
++        "</tool_call>",
++    ]
++
++    results = _stream_chunks_then_finish(parser, chunks, request_obj)
++
++    _, content, tool_calls = collect_fields(results)
++    assert content == "Sure. "
++    assert tool_calls[0].function.name == "get_weather"
++    tool_args = "".join(
++        tc.function.arguments for tc in tool_calls if tc.function.arguments
++    )
++    assert json.loads(tool_args) == {"city": "Dallas"}
+diff --git a/vllm/parser/abstract_parser.py b/vllm/parser/abstract_parser.py
+index 754362db..d6136d0d 100644
+--- a/vllm/parser/abstract_parser.py
++++ b/vllm/parser/abstract_parser.py
+@@ -1018,10 +1018,16 @@ class DelegatingParser(Parser):
+     def _flush_engine_parsers(
+         self, delta_message: DeltaMessage | None
+     ) -> DeltaMessage | None:
+-        """Flush buffered state from engine-based parsers at stream end."""
++        """Flush buffered state from engine-based parsers, and from a tool
++        parser that holds back text (e.g. a possible start tag), at stream end.
++        """
+         reasoning_ended = self._stream_state.reasoning_ended
+         for parser in (self._reasoning_parser, self._tool_parser):
+-            if not getattr(parser, "engine_based_streaming", False):
++            if parser is None:
++                continue
++            if parser is not self._tool_parser and not getattr(
++                parser, "engine_based_streaming", False
++            ):
+                 continue
+             # When reasoning has ended and we transitioned to the tool
+             # phase, the reasoning parser's engine may still have buffered
+diff --git a/vllm/tool_parsers/hermes_tool_parser.py b/vllm/tool_parsers/hermes_tool_parser.py
+index 930215eb..0f9df221 100644
+--- a/vllm/tool_parsers/hermes_tool_parser.py
++++ b/vllm/tool_parsers/hermes_tool_parser.py
+@@ -55,6 +55,7 @@ class Hermes2ProToolParser(ToolParser):
+ 
+         # Streaming state: what has been sent to the client.
+         self._sent_content_idx: int = 0
++        self._stream_text: str = ""
+ 
+     def adjust_request(
+         self, request: ChatCompletionRequest | ResponsesRequest
+@@ -138,6 +139,19 @@ class Hermes2ProToolParser(ToolParser):
+             return content
+         return None
+ 
++    def finish_streaming(self) -> DeltaMessage | None:
++        """Send the text held back as a possible `<tool_call>` prefix.
++
++        Called once when the stream ends: a held-back suffix such as `<` can
++        no longer start a tool call, so it is plain content.
++        """
++        text = self._stream_text
++        if self.tool_call_start_token in text:
++            return None
++        content = text[self._sent_content_idx :]
++        self._sent_content_idx = len(text)
++        return DeltaMessage(content=content) if content else None
++
+     def _extract_tool_call_jsons(self, text: str) -> list[tuple[str, bool]]:
+         """Extract (json_text, is_complete) for each <tool_call> region."""
+         results: list[tuple[str, bool]] = []
+@@ -220,6 +234,7 @@ class Hermes2ProToolParser(ToolParser):
+         Returns a `DeltaMessage` containing either plain content (for
+         text preceding any tool call) or one or more `DeltaToolCall`
+         entries, or `None` if there is nothing new to send yet."""
++        self._stream_text = current_text
+         try:
+             # Extract any content before tool calls.
+             content = self._extract_content(current_text)
+-- 
+2.43.0
+
