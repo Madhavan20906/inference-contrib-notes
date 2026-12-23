@@ -46,4 +46,4 @@ Rust frontend chat renderer: absent `tools`/`documents` should be `none` (OLMo 3
 
 ## vLLM #77003 (Dec 23)
 
-Hermes tool parser drops a trailing `<` when streaming. Everything is in `issues/77003/`; start with its README.
+Hermes tool parser drops a trailing `<` when streaming. Taken: PR #77227 by another contributor.

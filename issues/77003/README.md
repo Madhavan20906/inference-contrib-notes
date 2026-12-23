@@ -1,5 +1,7 @@
 # vLLM #77003: hermes tool parser drops a trailing `<` when streaming
 
+> **Status (Dec 24, 4:10 AM IST): taken.** AdityaBil opened PR #77227 for the hermes fix at 7:19 PM IST Dec 23 (KOlizer's #77088 covers granite4). Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/77003 (Python frontend tool parser, CPU only).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 9:43 AM IST Dec 23.
