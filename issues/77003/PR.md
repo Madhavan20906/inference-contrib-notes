@@ -25,6 +25,7 @@ Run on CPU, vLLM main `d64eee6f`:
 | | main | this PR |
 |---|---|---|
 | `pytest tests/parser/test_streaming.py -k "held_back or not_flushed"` | 5 failed (e.g. `'' == '<'`), 1 passed | 6 passed |
+| `pytest tests/parser tests/tool_parsers` (without `tests/parser/cohere` and the two replay modules, which fail to collect on main) | 36 failed, 2841 passed | 31 failed, 2846 passed: the same failures minus the new tests; the rest need Hugging Face tokenizer downloads and fail on main too |
 
 ---
 
