@@ -42,7 +42,7 @@ API server: `/health` returns 500 instead of 503 on engine death for apps withou
 
 ## vLLM #76899 (Dec 22)
 
-Rust frontend chat renderer: absent `tools`/`documents` should be `none` (OLMo 3 Instruct gets the tools prompt). Everything is in `issues/76899/`; start with its README.
+Rust frontend chat renderer: absent `tools`/`documents` should be `none` (OLMo 3 Instruct gets the tools prompt). Claimed by another contributor on Dec 22 (no PR yet); don't open.
 
 ## vLLM #77003 (Dec 23)
 

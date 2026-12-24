@@ -1,5 +1,7 @@
 # vLLM #76899: Rust frontend, absent tools/documents should be none (OLMo 3 Instruct gets the tools prompt)
 
+> **Status (Dec 25, 4:10 AM IST): claimed by someone else.** pk954061458 commented "I'd like to work on this" on Dec 22 (about 50 minutes after the issue was filed, before this package was handed over). No PR yet, but opening one now would duplicate a claim. Don't open this one unless they say they've dropped it.
+
 Bug: https://github.com/vllm-project/vllm/issues/76899 (Rust frontend chat renderer, CPU only).
 
 Built before claiming, as you asked on Dec 22. It was free (no PR) at 9:51 PM IST. One comment on the issue I couldn't read.
