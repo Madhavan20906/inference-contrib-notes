@@ -1,5 +1,7 @@
 # vLLM #77489: muse parsers lose a streamed tool call at the reasoning-to-tool handoff
 
+> **Status (Dec 24, 3:48 PM IST): taken.** jackgogo360 opened PR #77492 at 3:44 PM IST, 15 minutes after the issue was filed. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/77489 (Python parser, CPU only).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 3:43 PM IST Dec 24.

@@ -54,4 +54,4 @@ Response parser casts string-or-number tool arguments ("007" becomes 7). Taken: 
 
 ## vLLM #77489 (Dec 24)
 
-Muse parsers lose a streamed tool call at the reasoning-to-tool handoff. Everything is in `issues/77489/`; start with its README.
+Muse parsers lose a streamed tool call at the reasoning-to-tool handoff. Taken: PR #77492 by another contributor.
