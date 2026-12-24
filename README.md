@@ -58,4 +58,4 @@ Muse parsers lose a streamed tool call at the reasoning-to-tool handoff. Taken: 
 
 ## vLLM #77571 (Dec 24)
 
-Renderer ignores `decoder_start_token_id` in generation_config.json. Everything is in `issues/77571/`; start with its README.
+Renderer ignores `decoder_start_token_id` in generation_config.json. Taken: PR #77586 by another contributor.

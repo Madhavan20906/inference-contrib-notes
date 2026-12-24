@@ -1,5 +1,7 @@
 # vLLM #77571: decoder_start_token_id in generation_config.json is ignored
 
+> **Status (Dec 24, 10:18 PM IST): taken.** AadityaBhuree opened PR #77586 at 10:06 PM IST. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/77571 (renderer, Python, CPU only).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 9:43 PM IST Dec 24.
