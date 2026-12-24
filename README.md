@@ -55,3 +55,7 @@ Response parser casts string-or-number tool arguments ("007" becomes 7). Taken: 
 ## vLLM #77489 (Dec 24)
 
 Muse parsers lose a streamed tool call at the reasoning-to-tool handoff. Taken: PR #77492 by another contributor.
+
+## vLLM #77571 (Dec 24)
+
+Renderer ignores `decoder_start_token_id` in generation_config.json. Everything is in `issues/77571/`; start with its README.
