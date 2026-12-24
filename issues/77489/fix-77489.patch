@@ -1,0 +1,166 @@
+From 07c43cab1b541afdf6448caeb412afc982f18c85 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 10:17:35 +0000
+Subject: [PATCH] [Bugfix][Parser] Keep the muse tool call whose header the
+ handoff delta ends inside
+
+At the reasoning-to-tool handoff, DelegatingParser seeds the tool pass
+with the reasoning pass's content plus finish_streaming(). If that delta
+ended inside a later message header (<|start|>assistant to=get_wea),
+the reasoning engine held the header in its buffer and finish() dropped
+it, so the tool pass saw the rest of the header without its recipient
+and lost the call, sometimes leaking header text into content.
+
+When a tool message has been routed and a <|start|> header is still
+open, finish() now forwards <|start|> and the buffered header as
+content, so the tool pass re-parses the whole header.
+
+Fixes #77489
+---
+ tests/parser/engine/test_muse.py | 64 ++++++++++++++++++++++++++++++++
+ vllm/parser/muse.py              | 27 ++++++++++++++
+ 2 files changed, 91 insertions(+)
+
+diff --git a/tests/parser/engine/test_muse.py b/tests/parser/engine/test_muse.py
+index b187c028..fa118819 100644
+--- a/tests/parser/engine/test_muse.py
++++ b/tests/parser/engine/test_muse.py
+@@ -2,6 +2,7 @@
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ """Tests for the engine-based Muse Spark parser, streaming and non-streaming."""
+ 
++import itertools
+ import json
+ 
+ import pytest
+@@ -210,3 +211,66 @@ def test_parallel_tool_calls_survive_detokenizer_holdback():
+         ("get_weather", {"city": "Paris"}),
+         ("get_weather", {"city": "Rome"}),
+     ]
++
++
++def _parse_split(
++    raw: str, cuts: list[int], tools: list[dict]
++) -> tuple[str, str, list[tuple[str, dict]]]:
++    """Stream `raw` as deltas that end after each token index in `cuts`."""
++    tokens = _tokens(raw)
++    parser = _muse_parser(tokens, tools)
++    request = ChatCompletionRequest(
++        model="muse",
++        messages=[{"role": "user", "content": "hi"}],
++        tools=[ChatCompletionToolsParam.model_validate(t) for t in tools],
++        tool_choice="auto",
++        stream=True,
++    )
++    bounds = [0, *cuts, len(tokens)]
++    results = []
++    for i, (start, end) in enumerate(itertools.pairwise(bounds)):
++        results.append(
++            parser.parse_delta(
++                "".join(text for _, text in tokens[start:end]),
++                [tid for tid, _ in tokens[start:end]],
++                request,
++                prompt_token_ids=[] if i == 0 else None,
++                finished=end == len(tokens),
++            )
++        )
++    output = collect_output(results)
++    found = [(c["name"], json.loads(c["arguments"])) for c in output.tool_calls]
++    return output.reasoning, output.content, found
++
++
++_WEATHER = [_tool("get_weather", {"city": {"type": "string"}})]
++
++
++@pytest.mark.parametrize(
++    "raw",
++    [
++        _call("get_weather", city="Paris")
++        + EOM
++        + H
++        + _call("get_weather", city="Rome"),
++        f" to=self{MESSAGE}Think.{EOM}{H}"
++        + _call("get_weather", city="Paris")
++        + EOM
++        + H
++        + _call("get_weather", city="Rome"),
++        _call("get_weather", city="Paris") + EOM + H + f" to=user{MESSAGE}Done.{EOT}",
++    ],
++    ids=["two-calls", "reasoning-then-two-calls", "call-then-answer"],
++)
++def test_handoff_delta_ending_inside_next_header_keeps_the_turn(raw):
++    # The delta that starts the first tool message may end anywhere, including
++    # inside the next message's header (`<|start|>assistant to=get_wea`).
++    expected = _parse_split(raw, [], _WEATHER)
++    assert expected[2] == _parse(raw, None, _WEATHER)[2]
++    for cut in range(1, len(_tokens(raw))):
++        assert _parse_split(raw, [cut], _WEATHER) == expected, cut
++
++
++def test_header_cut_short_at_stream_end_is_not_content():
++    raw = f" to=self{MESSAGE}Think.{EOM}{H} to=us"
++    assert _parse_split(raw, [], _WEATHER) == ("Think.", "", [])
+diff --git a/vllm/parser/muse.py b/vllm/parser/muse.py
+index f33e8ca9..58692028 100644
+--- a/vllm/parser/muse.py
++++ b/vllm/parser/muse.py
+@@ -128,12 +128,15 @@ class MuseStreamingParserEngine(StreamingParserEngine):
+         self._tool_body = ""
+         self._tool_body_pos = 0
+         self._routed_header = False
++        self._routed_tool = False
++        self._open_start = False
+ 
+     def finish(self) -> list[SemanticEvent]:
+         events = self._process_scanner_items(self._scanner.flush_pending())
+         events.extend(self._process_lex_tokens(self._lexer.flush()))
+         events.extend(self._flush_header_tail())
+         events.extend(self._flush_unframed_text())
++        events.extend(self._flush_open_header())
+         self._message_header_buffer = ""
+         self._message_header_token_count = 0
+         self._tool_body = ""
+@@ -145,9 +148,11 @@ class MuseStreamingParserEngine(StreamingParserEngine):
+         self, terminal: str, value: str, token_count: int = 0
+     ) -> list[SemanticEvent]:
+         events: list[SemanticEvent] = []
++        self._open_start = terminal == "START"
+         if terminal == "MSG":
+             self._routed_header = True
+             terminal, recipient = _route_header(self._take_header(events))
++            self._routed_tool |= terminal == "TOOL_HEADER"
+             # The tool pass routes the forwarded header again.
+             if recipient is not None:
+                 value = f"to={recipient}{value}"
+@@ -206,6 +211,28 @@ class MuseStreamingParserEngine(StreamingParserEngine):
+         self.state = ParserState.CONTENT
+         return self._emit_for_state(text, token_count) + self._flush_header_tail()
+ 
++    def _flush_open_header(self) -> list[SemanticEvent]:
++        """Forward a header that a `<|start|>` opened after a tool message.
++
++        At the reasoning-to-tool handoff the tool pass re-parses this pass's
++        content, so a header the delta ended inside (`<|start|>assistant to=NA`)
++        must reach it whole, or the rest of the header arrives without its
++        recipient and the call is lost.
++        """
++        if not (
++            self._open_start
++            and self._routed_tool
++            and self.state is ParserState.MESSAGE_HEADER
++        ):
++            return []
++        text = START + self._message_header_buffer
++        token_count = self._message_header_token_count + 1
++        self._message_header_buffer = ""
++        self._message_header_token_count = 0
++        self._open_start = False
++        self.state = ParserState.CONTENT
++        return super()._emit_for_state(text, token_count)
++
+     def _flush_header_tail(self) -> list[SemanticEvent]:
+         tail, token_count = self._header_tail, self._header_tail_token_count
+         if not tail:
+-- 
+2.43.0
+

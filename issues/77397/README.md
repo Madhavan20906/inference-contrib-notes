@@ -1,5 +1,7 @@
 # vLLM #77397: string-or-number tool arguments get cast ("007" becomes 7)
 
+> **Status (Dec 24, 3:45 PM IST): taken.** Another contributor opened PR #77457 at 2:38 PM IST. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/77397 (Python response parser, CPU only).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 12:48 PM IST Dec 24. The reporter filed a batch of

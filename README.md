@@ -50,4 +50,8 @@ Hermes tool parser drops a trailing `<` when streaming. Taken: PR #77227 by anot
 
 ## vLLM #77397 (Dec 24)
 
-Response parser casts string-or-number tool arguments ("007" becomes 7). Everything is in `issues/77397/`; start with its README.
+Response parser casts string-or-number tool arguments ("007" becomes 7). Taken: PR #77457 by another contributor.
+
+## vLLM #77489 (Dec 24)
+
+Muse parsers lose a streamed tool call at the reasoning-to-tool handoff. Everything is in `issues/77489/`; start with its README.
