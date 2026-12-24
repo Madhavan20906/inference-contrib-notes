@@ -1,0 +1,81 @@
+From b9e763cd937a1eff7c40c96807aaf0ad86cf0beb Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:18:35 +0000
+Subject: [PATCH] [Bugfix][Parser] Keep string tool arguments as text when the
+ schema also accepts a string
+
+ResponseParser._coerce tried every non-string type in a union schema,
+so a parameter declared as string-or-integer turned "007" into 7 and a
+string-or-boolean one turned "true" into True. The text was already a
+valid value for the schema, and the cast lost information.
+
+When the schema accepts a string, skip the integer, number and boolean
+casts. JSON objects and arrays are still decoded, and a null literal
+still becomes None for an Optional string.
+
+Fixes #77397
+---
+ tests/parser/test_chat_parsing.py           | 28 +++++++++++++++++++++
+ vllm/parser/chat_parsing/response_parser.py |  6 +++++
+ 2 files changed, 34 insertions(+)
+
+diff --git a/tests/parser/test_chat_parsing.py b/tests/parser/test_chat_parsing.py
+index e3b8dba1..0e94fb51 100644
+--- a/tests/parser/test_chat_parsing.py
++++ b/tests/parser/test_chat_parsing.py
+@@ -1567,6 +1567,34 @@ class ToolArgCoercionTest(unittest.TestCase):
+         self.assertEqual(_coerce("5", ("integer", "null")), 5)
+         self.assertIsNone(_coerce("null", ("integer", "null")))
+ 
++    def test_coerce_union_with_string_keeps_scalar_text(self):
++        # A schema that also accepts a string keeps the text as written, in either order.
++        for types in [("string", "integer"), ("integer", "string")]:
++            self.assertEqual(_coerce("007", types), "007")
++        self.assertEqual(_coerce("1.50", ("string", "number")), "1.50")
++        self.assertEqual(_coerce("true", ("string", "boolean")), "true")
++        self.assertEqual(_coerce("007", _schema_types({"anyOf": [{"type": "string"}, {"type": "integer"}]})), "007")
++        # Without `string`, scalars are still cast.
++        self.assertEqual(_coerce("007", ("integer",)), 7)
++        # JSON containers are still decoded.
++        self.assertEqual(_coerce("[1]", ("string", "array")), [1])
++
++    def test_coerce_optional_string_keeps_null_literal_as_none(self):
++        # get_json_schema marks Optional[str] as `nullable`, giving ("string", "null").
++        types = _schema_types({"type": "string", "nullable": True})
++        self.assertIsNone(_coerce("null", types))
++        self.assertEqual(_coerce("007", types), "007")
++        self.assertEqual(_coerce("null", ("string",)), "null")
++
++    def test_parse_response_tools_keeps_string_union_args(self):
++        tools = _set_alarm_tools(
++            hour={"type": ["string", "integer"]},
++            enabled={"anyOf": [{"type": "string"}, {"type": "boolean"}]},
++        )
++        parsed = parse_response(_SET_ALARM_CALL, _XML_STRING_ARGS_TEMPLATE, prefix="", tools=tools)
++        self.assertEqual(_first_tool_args(parsed)["hour"], "7")
++        self.assertEqual(_first_tool_args(parsed)["enabled"], "true")
++
+     def test_coerce_booleans_match_bool_parser(self):
+         # Accept the same literals as the `bool` content parser, case-insensitively.
+         for raw, expected in [("true", True), ("True", True), ("1", True), ("false", False), ("0", False)]:
+diff --git a/vllm/parser/chat_parsing/response_parser.py b/vllm/parser/chat_parsing/response_parser.py
+index 0416fe0f..6e0c93a0 100644
+--- a/vllm/parser/chat_parsing/response_parser.py
++++ b/vllm/parser/chat_parsing/response_parser.py
+@@ -47,7 +47,13 @@ def _schema_types(schema: Any) -> tuple[str, ...]:
+ 
+ 
+ def _coerce(raw: str, types: tuple[str, ...]) -> Any:
++    # When the schema also accepts a string, the text is already valid as written, so scalar
++    # casts would only lose information ("007" -> 7, "true" -> True). JSON containers and `null`
++    # are still decoded, since a string param can't hold them as such.
++    accepts_string = "string" in types
+     for type_name in types:
++        if accepts_string and type_name in ("integer", "number", "boolean"):
++            continue
+         try:
+             if type_name == "integer":
+                 try:
+-- 
+2.43.0
+
