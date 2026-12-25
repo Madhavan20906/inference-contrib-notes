@@ -1,0 +1,142 @@
+From 8705bbac16105241e6491db0638767c84679ff11 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 04:14:41 +0000
+Subject: [PATCH] [Bugfix][Kernel] Keep the Marlin bias out of the reduction
+ buffer
+
+The Marlin GEMM and MoE Marlin kernels placed sh_bias after the smaller
+of sh_b and sh_red, which share the same start. With 2 stages (Turing),
+sh_b is the smaller one, so sh_bias sat inside sh_red. The bias is
+loaded before global_reduce_fp16 writes the partial sums into sh_red,
+so with use_fp32_reduce=False the bias read back after the reduction
+could be part of a partial sum.
+
+Place sh_bias right after sh_red (it may share space with sh_b, which is
+idle by then) and size the region as max(sh_b, sh_red + sh_bias), in both
+kernels and in both get_kernel_cache_size functions.
+
+Test test_marlin_gemm_with_bias with use_fp32_reduce=False too.
+
+Fixes #77675
+---
+ csrc/moe/marlin_moe_wna16/marlin_template.h    | 15 ++++++---------
+ csrc/moe/marlin_moe_wna16/ops.cu               |  5 ++---
+ csrc/quantization/marlin/marlin.cu             |  5 ++---
+ csrc/quantization/marlin/marlin_template.h     | 15 ++++++---------
+ tests/kernels/quantization/test_marlin_gemm.py |  5 +++--
+ 5 files changed, 19 insertions(+), 26 deletions(-)
+
+diff --git a/csrc/moe/marlin_moe_wna16/marlin_template.h b/csrc/moe/marlin_moe_wna16/marlin_template.h
+index 47ed8e75..03fda33b 100644
+--- a/csrc/moe/marlin_moe_wna16/marlin_template.h
++++ b/csrc/moe/marlin_moe_wna16/marlin_template.h
+@@ -789,17 +789,14 @@ __global__ void Marlin(
+   int4* sh_b = sh_new;
+   int4* sh_red = sh_new;
+ 
+-  constexpr int sh_size_b_red_min =
+-      (sh_red_size < sh_b_size ? sh_red_size : sh_b_size);
+-  constexpr int sh_size_b_red_max =
+-      (sh_red_size > sh_b_size ? sh_red_size : sh_b_size);
++  // The bias is loaded before the global reduction writes sh_red, so it must
++  // sit after sh_red. It may share space with sh_b, which is idle by then.
+   constexpr int sh_bias_size = (thread_n_blocks * 16 / 8);
+-  constexpr int sh_b_red_bias_size =
+-      sh_size_b_red_max > (sh_size_b_red_min + sh_bias_size)
+-          ? sh_size_b_red_max
+-          : (sh_size_b_red_min + sh_bias_size);
++  constexpr int sh_b_red_bias_size = sh_b_size > (sh_red_size + sh_bias_size)
++                                         ? sh_b_size
++                                         : (sh_red_size + sh_bias_size);
+ 
+-  int4* sh_bias = sh_new + sh_size_b_red_min;
++  int4* sh_bias = sh_new + sh_red_size;
+   int4* sh_zp = sh_new + sh_b_red_bias_size;
+   constexpr int sh_s_size = stages * s_sh_stage;
+   int4* sh_s = sh_zp + (stages * zp_sh_stage);
+diff --git a/csrc/moe/marlin_moe_wna16/ops.cu b/csrc/moe/marlin_moe_wna16/ops.cu
+index 6b6d5c02..342d4963 100644
+--- a/csrc/moe/marlin_moe_wna16/ops.cu
++++ b/csrc/moe/marlin_moe_wna16/ops.cu
+@@ -108,9 +108,8 @@ int get_kernel_cache_size(thread_config_t const& th_config, bool m_block_size_8,
+   int sh_b_size = stages * (tb_k * tb_n / pack_factor) * 4;
+   int sh_red_size = tb_m * (tb_n + 8) * 2;
+   int sh_bias_size = tb_n * 2;
+-  int tmp_size =
+-      (sh_b_size > sh_red_size ? sh_red_size : sh_b_size) + sh_bias_size;
+-  tmp_size = max(max(sh_b_size, sh_red_size), tmp_size);
++  // Matches the kernel: the bias sits after sh_red, overlapping only sh_b.
++  int tmp_size = max(sh_b_size, sh_red_size + sh_bias_size);
+ 
+   int sh_s_size = get_scales_cache_size(th_config, prob_m, prob_n, prob_k,
+                                         num_bits, group_size, stages);
+diff --git a/csrc/quantization/marlin/marlin.cu b/csrc/quantization/marlin/marlin.cu
+index 9d031dcd..718b2259 100644
+--- a/csrc/quantization/marlin/marlin.cu
++++ b/csrc/quantization/marlin/marlin.cu
+@@ -125,9 +125,8 @@ int get_kernel_cache_size(thread_config_t const& th_config, int thread_m_blocks,
+   int sh_b_size = stages * (tb_k * tb_n / pack_factor) * 4;
+   int sh_red_size = tb_m * (tb_n + 8) * 2;
+   int sh_bias_size = tb_n * 2;
+-  int tmp_size =
+-      (sh_b_size > sh_red_size ? sh_red_size : sh_b_size) + sh_bias_size;
+-  tmp_size = max(max(sh_b_size, sh_red_size), tmp_size);
++  // Matches the kernel: the bias sits after sh_red, overlapping only sh_b.
++  int tmp_size = max(sh_b_size, sh_red_size + sh_bias_size);
+ 
+   int sh_s_size = get_scales_cache_size(th_config, prob_m, prob_n, prob_k,
+                                         num_bits, group_size, stages);
+diff --git a/csrc/quantization/marlin/marlin_template.h b/csrc/quantization/marlin/marlin_template.h
+index 14b1044f..7047e3e8 100644
+--- a/csrc/quantization/marlin/marlin_template.h
++++ b/csrc/quantization/marlin/marlin_template.h
+@@ -664,17 +664,14 @@ __global__ void Marlin(
+   constexpr int sh_b_size = stages * b_sh_stage;
+   int4* sh_b = sh;
+   int4* sh_red = sh;
+-  constexpr int sh_size_b_red_min =
+-      (sh_red_size < sh_b_size ? sh_red_size : sh_b_size);
+-  constexpr int sh_size_b_red_max =
+-      (sh_red_size > sh_b_size ? sh_red_size : sh_b_size);
++  // The bias is loaded before the global reduction writes sh_red, so it must
++  // sit after sh_red. It may share space with sh_b, which is idle by then.
+   constexpr int sh_bias_size = (thread_n_blocks * 16 / 8);
+-  constexpr int sh_b_red_bias_size =
+-      sh_size_b_red_max > (sh_size_b_red_min + sh_bias_size)
+-          ? sh_size_b_red_max
+-          : (sh_size_b_red_min + sh_bias_size);
++  constexpr int sh_b_red_bias_size = sh_b_size > (sh_red_size + sh_bias_size)
++                                         ? sh_b_size
++                                         : (sh_red_size + sh_bias_size);
+ 
+-  int4* sh_bias = sh + sh_size_b_red_min;
++  int4* sh_bias = sh + sh_red_size;
+   int4* sh_zp = sh + sh_b_red_bias_size;
+   constexpr int sh_s_size = stages * s_sh_stage;
+   int4* sh_s = sh_zp + (stages * zp_sh_stage);
+diff --git a/tests/kernels/quantization/test_marlin_gemm.py b/tests/kernels/quantization/test_marlin_gemm.py
+index cbfe21c7..e4b42624 100644
+--- a/tests/kernels/quantization/test_marlin_gemm.py
++++ b/tests/kernels/quantization/test_marlin_gemm.py
+@@ -450,7 +450,8 @@ def test_marlin_gemm_subset_input():
+ 
+ 
+ @pytest.mark.parametrize("size_m", [1, 256])
+-def test_marlin_gemm_with_bias(size_m):
++@pytest.mark.parametrize("use_fp32_reduce", [True, False])
++def test_marlin_gemm_with_bias(size_m, use_fp32_reduce):
+     quant_type = scalar_types.uint4b8
+     group_size = 128
+ 
+@@ -480,7 +481,7 @@ def test_marlin_gemm_with_bias(size_m):
+         b_weight.shape[1],
+         a_input.shape[1],
+         use_atomic_add=False,
+-        use_fp32_reduce=True,
++        use_fp32_reduce=use_fp32_reduce,
+         is_zp_float=False,
+     )
+     output_ref = torch.matmul(a_input, w_ref) + b_bias.view(1, -1)
+-- 
+2.43.0
+

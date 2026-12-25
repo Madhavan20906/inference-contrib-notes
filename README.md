@@ -59,3 +59,7 @@ Muse parsers lose a streamed tool call at the reasoning-to-tool handoff. Taken: 
 ## vLLM #77571 (Dec 24)
 
 Renderer ignores `decoder_start_token_id` in generation_config.json. Taken: PR #77586 by another contributor.
+
+## vLLM #77675 (Dec 25)
+
+Marlin GEMM on Turing can overwrite the bias with `use_fp32_reduce=False` (CUDA; needs a Colab T4 source build to check). Everything is in `issues/77675/`; start with its README.
