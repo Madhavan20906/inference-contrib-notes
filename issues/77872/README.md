@@ -1,5 +1,7 @@
 # vLLM #77872: loading a LoRA adapter while the engine sleeps breaks wake_up
 
+> **Status (Dec 26, 4:10 AM IST): taken.** AadityaBhuree opened PR #77883 at 9:53 PM IST Dec 25, six minutes after this package was ready. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/77872 (engine core, Python; the unit test runs on CPU).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 9:46 PM IST Dec 25.

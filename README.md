@@ -66,4 +66,4 @@ Marlin GEMM on Turing can overwrite the bias with `use_fp32_reduce=False` (CUDA;
 
 ## vLLM #77872 (Dec 25)
 
-Loading a LoRA adapter while the engine sleeps breaks wake_up. Everything is in `issues/77872/`; start with its README.
+Loading a LoRA adapter while the engine sleeps breaks wake_up. Taken: PR #77883 by another contributor.
