@@ -1,5 +1,7 @@
 # vLLM #77675: Marlin GEMM on Turing can overwrite the bias (`use_fp32_reduce=False`)
 
+> **Status (Dec 25, 9:47 PM IST): taken.** cloris-lin opened PR #77828 at 4:15 PM IST. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/77675 (CUDA kernel; Turing, so the Colab T4 can reproduce it).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 9:44 AM IST Dec 25.

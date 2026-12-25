@@ -62,4 +62,8 @@ Renderer ignores `decoder_start_token_id` in generation_config.json. Taken: PR #
 
 ## vLLM #77675 (Dec 25)
 
-Marlin GEMM on Turing can overwrite the bias with `use_fp32_reduce=False` (CUDA; needs a Colab T4 source build to check). Everything is in `issues/77675/`; start with its README.
+Marlin GEMM on Turing can overwrite the bias with `use_fp32_reduce=False` (CUDA; needs a Colab T4 source build to check). Taken: PR #77828 by another contributor.
+
+## vLLM #77872 (Dec 25)
+
+Loading a LoRA adapter while the engine sleeps breaks wake_up. Everything is in `issues/77872/`; start with its README.

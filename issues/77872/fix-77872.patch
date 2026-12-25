@@ -1,0 +1,101 @@
+From cc656f0254e442af7c052df704153e4c5233be11 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 16:15:53 +0000
+Subject: [PATCH] [Bugfix][LoRA] Refuse to load a LoRA adapter while the engine
+ sleeps
+
+The GPU buffers for LoRA adapters are allocated together with the model
+weights, so a sleep of level 1 or 2 releases them. EngineCore.add_lora
+did not check for that: loading an adapter during such a sleep wrote it
+into released memory, failed with an illegal memory access, and left the
+worker unable to wake up.
+
+Raise a clear error in EngineCore.add_lora while the "weights" tag is
+asleep. Level-0 sleeps (which keep the memory) and partial wakes that
+restore the weights are not affected.
+
+Fixes #77872
+---
+ tests/v1/engine/test_add_lora_while_asleep.py | 50 +++++++++++++++++++
+ vllm/v1/engine/core.py                        |  8 +++
+ 2 files changed, 58 insertions(+)
+ create mode 100644 tests/v1/engine/test_add_lora_while_asleep.py
+
+diff --git a/tests/v1/engine/test_add_lora_while_asleep.py b/tests/v1/engine/test_add_lora_while_asleep.py
+new file mode 100644
+index 00000000..7293888a
+--- /dev/null
++++ b/tests/v1/engine/test_add_lora_while_asleep.py
+@@ -0,0 +1,50 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""EngineCore.add_lora must not write an adapter into released memory."""
++
++from unittest.mock import MagicMock
++
++import pytest
++
++from vllm.lora.request import LoRARequest
++from vllm.v1.engine.core import EngineCore
++
++pytestmark = pytest.mark.cpu_test
++
++
++def _engine_core(sleeping_tags: set[str]) -> EngineCore:
++    core = object.__new__(EngineCore)
++    core.model_executor = MagicMock()
++    core.model_executor.sleeping_tags = sleeping_tags
++    core.model_executor.add_lora.return_value = True
++    return core
++
++
++def _request() -> LoRARequest:
++    return LoRARequest(lora_name="a", lora_int_id=1, lora_path="/adapters/a")
++
++
++@pytest.mark.parametrize(
++    "sleeping_tags",
++    [{"weights", "kv_cache"}, {"weights"}],
++    ids=["asleep", "kv-cache-woken-weights-asleep"],
++)
++def test_add_lora_refused_while_weights_asleep(sleeping_tags):
++    core = _engine_core(sleeping_tags)
++
++    with pytest.raises(RuntimeError, match="while the engine is asleep"):
++        core.add_lora(_request())
++
++    core.model_executor.add_lora.assert_not_called()
++
++
++@pytest.mark.parametrize(
++    "sleeping_tags",
++    [set(), {"kv_cache"}],
++    ids=["awake", "weights-woken-kv-cache-asleep"],
++)
++def test_add_lora_runs_when_weights_are_resident(sleeping_tags):
++    core = _engine_core(sleeping_tags)
++
++    assert core.add_lora(_request()) is True
++    core.model_executor.add_lora.assert_called_once()
+diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
+index 9919a351..08f3d5cc 100644
+--- a/vllm/v1/engine/core.py
++++ b/vllm/v1/engine/core.py
+@@ -1251,6 +1251,14 @@ class EngineCore:
+         return self.collective_rpc("compute_weight_checksums", args=(model,))
+ 
+     def add_lora(self, lora_request: LoRARequest) -> bool:
++        # Adapter slots are allocated with the model weights, so a sleep that
++        # releases the weights releases them too. Writing an adapter into them
++        # would be an illegal memory access that also breaks wake_up.
++        if "weights" in self.model_executor.sleeping_tags:
++            raise RuntimeError(
++                f"Cannot load LoRA adapter '{lora_request.lora_name}' while the "
++                "engine is asleep. Wake it up (at least the 'weights' tag) first."
++            )
+         return self.model_executor.add_lora(lora_request)
+ 
+     def remove_lora(self, lora_id: int) -> bool:
+-- 
+2.43.0
+
