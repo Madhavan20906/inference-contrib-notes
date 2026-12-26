@@ -1,5 +1,7 @@
 # vLLM #77982: hunyuan_a13b loses a tool call when a string argument contains `</tool_calls>`
 
+> **Status (Dec 27, 4:10 AM IST): taken.** amuldarkchoco opened PR #77988 at 9:59 AM IST Dec 26, 14 minutes after this package was ready. Don't open this one.
+
 Bug: https://github.com/vllm-project/vllm/issues/77982 (Python tool parser, CPU only).
 
 Built before claiming, as you asked on Dec 22. It was free (no comments, no PR) at 9:48 AM IST Dec 26.

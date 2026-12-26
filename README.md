@@ -70,4 +70,4 @@ Loading a LoRA adapter while the engine sleeps breaks wake_up. Taken: PR #77883 
 
 ## vLLM #77982 (Dec 26)
 
-hunyuan_a13b tool parser loses a call when an argument contains `</tool_calls>`. Everything is in `issues/77982/`; start with its README.
+hunyuan_a13b tool parser loses a call when an argument contains `</tool_calls>`. Taken: PR #77988 by another contributor.
