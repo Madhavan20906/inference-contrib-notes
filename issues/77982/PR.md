@@ -10,7 +10,7 @@ Title: [Bugfix][Tool Parser] Read hunyuan_a13b tool calls past a closing tag ins
 
 Fixes #77982.
 
-`Hunyuan A13B`'s non-streaming tool parser found the block with `<tool_calls>([\s\S]*?)</tool_calls>`, which ends at the first `</tool_calls>`, also inside a JSON string. The cut text isn't valid JSON, `json.loads` fails, and the whole tool call comes back as `content`. Streaming the same output was fine.
+The non-streaming `hunyuan_a13b` tool parser found the block with `<tool_calls>([\s\S]*?)</tool_calls>`, which ends at the first `</tool_calls>`, also inside a JSON string. The cut text isn't valid JSON, `json.loads` fails, and the whole tool call comes back as `content`. Streaming the same output was fine.
 
 ### Modifications
 
