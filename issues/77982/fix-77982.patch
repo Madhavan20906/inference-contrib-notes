@@ -1,0 +1,146 @@
+From b2e97c731aa07b738eedf985cc8a98f5c6e8dca7 Mon Sep 17 00:00:00 2001
+From: Madhavan20906 <Madhavan20906@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 04:15:36 +0000
+Subject: [PATCH] [Bugfix][Tool Parser] Read hunyuan_a13b tool calls past a
+ closing tag inside a string
+
+The non-streaming hunyuan_a13b parser ended the tool-call block at the
+first </tool_calls>, even when it was inside a JSON string argument.
+The cut text failed json.loads, so the call came back as content.
+
+Read the JSON array right after <tool_calls> with JSONDecoder.raw_decode,
+which stops where the array ends, and then require </tool_calls>. Blocks
+inside <think> are still skipped.
+
+Fixes #77982
+---
+ .../test_hunyuan_a13b_tool_parser.py          | 41 +++++++++++++++++++
+ vllm/tool_parsers/hunyuan_a13b_tool_parser.py | 40 +++++++++---------
+ 2 files changed, 61 insertions(+), 20 deletions(-)
+
+diff --git a/tests/tool_parsers/test_hunyuan_a13b_tool_parser.py b/tests/tool_parsers/test_hunyuan_a13b_tool_parser.py
+index 7a0bbec4..8e437dad 100644
+--- a/tests/tool_parsers/test_hunyuan_a13b_tool_parser.py
++++ b/tests/tool_parsers/test_hunyuan_a13b_tool_parser.py
+@@ -102,6 +102,47 @@ def test_hunyuan_a13b_tool_parser_extract(
+     assert content == expected_content
+ 
+ 
++@pytest.mark.parametrize(
++    "model_output,expected_tool_calls,expected_content",
++    [
++        # A string argument that contains the closing tag
++        (
++            '<tool_calls>[{"name": "write_file", "arguments": {"path": "a.md", "text": "End with </tool_calls>."}}]</tool_calls>',
++            [
++                make_tool_call(
++                    "write_file", {"path": "a.md", "text": "End with </tool_calls>."}
++                )
++            ],
++            None,
++        ),
++        # The same, with content before and whitespace around the array
++        (
++            'Writing it. <tool_calls>\n[{"name": "write_file", "arguments": {"text": "</tool_calls><tool_calls>"}}]\n</tool_calls>',
++            [make_tool_call("write_file", {"text": "</tool_calls><tool_calls>"})],
++            "Writing it. ",
++        ),
++        # A block inside <think> is skipped; the next one is used
++        (
++            '<think>maybe <tool_calls>[{"name": "a", "arguments": {}}]</tool_calls> then</think><tool_calls>[{"name": "b", "arguments": {"x": "</tool_calls>"}}]</tool_calls>',
++            [make_tool_call("b", {"x": "</tool_calls>"})],
++            '<think>maybe <tool_calls>[{"name": "a", "arguments": {}}]</tool_calls> then</think>',
++        ),
++        # No closing tag after the array: still plain content
++        (
++            '<tool_calls>[{"name": "a", "arguments": {}}] and more',
++            [],
++            '<tool_calls>[{"name": "a", "arguments": {}}] and more',
++        ),
++    ],
++)
++def test_hunyuan_a13b_tool_parser_closing_tag_in_argument(
++    model_output, expected_tool_calls, expected_content
++):
++    test_hunyuan_a13b_tool_parser_extract(
++        model_output, expected_tool_calls, expected_content
++    )
++
++
+ # Streaming test: simulate incremental output
+ @pytest.mark.parametrize(
+     "model_deltas,expected_tool_calls",
+diff --git a/vllm/tool_parsers/hunyuan_a13b_tool_parser.py b/vllm/tool_parsers/hunyuan_a13b_tool_parser.py
+index 26b5ff2d..75270306 100644
+--- a/vllm/tool_parsers/hunyuan_a13b_tool_parser.py
++++ b/vllm/tool_parsers/hunyuan_a13b_tool_parser.py
+@@ -46,11 +46,6 @@ class HunyuanA13BToolParser(ToolParser):
+         # For backward compatibility with serving code
+         self.prev_tool_call_arr = []
+ 
+-        # Regex patterns for preprocessing
+-        self.answer_tool_calls_pattern = re.compile(
+-            r"<tool_calls>([\s\S]*?)</tool_calls>", re.DOTALL
+-        )
+-
+         self.tool_name_reg = re.compile(r'"name"\s*:\s*"([^"]+)"')
+ 
+         self.tool_empty_arg_reg = re.compile(
+@@ -63,6 +58,7 @@ class HunyuanA13BToolParser(ToolParser):
+         )
+ 
+         self.bot_string = "<tool_calls>"
++        self.eot_string = "</tool_calls>"
+ 
+         # Define streaming state type to be initialized later
+         self.streaming_state: dict[str, Any] = {
+@@ -74,27 +70,31 @@ class HunyuanA13BToolParser(ToolParser):
+     def preprocess_model_output(
+         self, model_output: str
+     ) -> tuple[str | None, str | None]:
++        think_regions = [
++            (m.start(), m.end())
++            for m in re.finditer(r"<think>(.*?)</think>", model_output, flags=re.DOTALL)
++        ]
++        decoder = json.JSONDecoder()
+         # find the location tool call
+-        for match in self.answer_tool_calls_pattern.finditer(model_output):
+-            start, end = match.span()
++        for match in re.finditer(re.escape(self.bot_string), model_output):
++            start = match.start()
++            json_start = consume_space(match.end(), model_output)
++            # Read the JSON value itself rather than searching for the closing
++            # tag, which a string argument may contain.
++            try:
++                _, json_end = decoder.raw_decode(model_output, json_start)
++            except ValueError:
++                continue
++            close_start = consume_space(json_end, model_output)
++            if not model_output.startswith(self.eot_string, close_start):
++                continue
++            end = close_start + len(self.eot_string)
+             # check tool_calls whether in side of <think>
+-            think_regions = [
+-                (m.start(), m.end())
+-                for m in re.finditer(
+-                    r"<think>(.*?)</think>", model_output, flags=re.DOTALL
+-                )
+-            ]
+             in_think = any(
+                 start > t_start and end < t_end for t_start, t_end in think_regions
+             )
+             if not in_think:
+-                content = model_output[:start]
+-                tool_calls_content = match.group(1).strip()
+-                try:
+-                    json.loads(tool_calls_content)
+-                    return content, tool_calls_content
+-                except Exception:
+-                    continue
++                return model_output[:start], model_output[json_start:json_end]
+         return model_output, None
+ 
+     def extract_tool_calls(
+-- 
+2.43.0
+

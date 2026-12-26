@@ -67,3 +67,7 @@ Marlin GEMM on Turing can overwrite the bias with `use_fp32_reduce=False` (CUDA;
 ## vLLM #77872 (Dec 25)
 
 Loading a LoRA adapter while the engine sleeps breaks wake_up. Taken: PR #77883 by another contributor.
+
+## vLLM #77982 (Dec 26)
+
+hunyuan_a13b tool parser loses a call when an argument contains `</tool_calls>`. Everything is in `issues/77982/`; start with its README.
